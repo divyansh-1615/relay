@@ -1,0 +1,35 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Build & Release Artifacts
+dist/
+build/
+*.tar.gz
+*.zip
+*.deb
+*.dmg
+*.msi
+*.exe
+companion/relay-companion
+extension/dist/
+extension/node_modules/
+
+# Local Databases, Keys, Logs & Test Evidence
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.key
+*.log
+tests/.artifacts/
+tests/screenshots/actual/
+tests/screenshots/diff/
+
+# Secrets & Env
+.env
+.env.*
+*.pem
+*.p12

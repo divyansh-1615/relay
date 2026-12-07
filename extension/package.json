@@ -1,0 +1,14 @@
+{
+  "name": "relay-extension",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/content.ts src/background.ts src/sidepanel.ts --bundle --outdir=dist --format=esm --target=chrome120 && cp manifest.json sidepanel.html dist/",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

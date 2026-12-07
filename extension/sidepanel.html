@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Relay</title>
+  <style>
+    :root {
+      --canvas: #f6f7f4;
+      --surface: #ffffff;
+      --ink: #191b18;
+      --muted: #737a72;
+      --line: #dfe3db;
+      --accent: #175cd3;
+      --success: #217a52;
+      --warning: #946200;
+      --warning-soft: #fff5db;
+      --danger: #b42318;
+      --danger-soft: #fff0ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 13px/1.5 Inter, ui-sans-serif, -apple-system, sans-serif;
+    }
+    h1 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
+    p { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .btn {
+      width: 100%;
+      height: 36px;
+      border-radius: 7px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--line);
+      margin-top: 8px;
+    }
+    .status {
+      font-size: 12px;
+      padding: 10px;
+      border-radius: 6px;
+      margin-top: 10px;
+      display: none;
+    }
+    .status.visible { display: block; }
+    .status.warn { background: var(--warning-soft); color: var(--warning); }
+    .status.err { background: var(--danger-soft); color: var(--danger); }
+    .status.ok { background: #e9f5ee; color: var(--success); }
+  </style>
+</head>
+<body>
+  <h1>Relay</h1>
+  <p>Explicit Gemini to Antigravity continuity</p>
+
+  <div class="card">
+    <div id="companionState" style="font-size:12px; color:var(--muted); margin-bottom:10px;">
+      Checking local companion...
+    </div>
+    <button class="btn" id="handoffBtn">Hand off to Antigravity</button>
+    <button class="btn btn-secondary" id="retryBtn">Check companion</button>
+    <div class="status" id="statusBox" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="sidepanel.js" type="module"></script>
+</body>
+</html>

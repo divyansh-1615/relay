@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Relay — Gemini to Antigravity Continuity",
+  "version": "1.0.0",
+  "description": "Explicitly capture Gemini web conversations into your local Relay companion for Antigravity.",
+  "permissions": [
+    "sidePanel",
+    "nativeMessaging",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none';"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Open Relay Side Panel"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
