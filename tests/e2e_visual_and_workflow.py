@@ -92,7 +92,7 @@ def run_extension_dom_test(p):
     # Stub chrome.runtime for content script load
     page.add_script_tag(content="window.chrome = { runtime: { onMessage: { addListener: (fn) => { window.__relayListener = fn; } } } };")
     content_js = (ROOT / "extension" / "dist" / "content.js").read_text()
-    page.add_script_tag(content=content_js, type="module")
+    page.add_script_tag(content=content_js)
     res = page.evaluate("""() => new Promise(resolve => {
       window.__relayListener({ type: "RELAY_CAPTURE" }, null, resolve);
     })""")
@@ -119,7 +119,7 @@ def run_extension_dom_test(p):
     # 3. Incompatible DOM safe failure test
     page.set_content("<html><body><div>Unrelated page</div></body></html>")
     page.add_script_tag(content="window.chrome = { runtime: { onMessage: { addListener: (fn) => { window.__relayListener = fn; } } } };")
-    page.add_script_tag(content=content_js, type="module")
+    page.add_script_tag(content=content_js)
     res_incompat = page.evaluate("""() => new Promise(resolve => {
       window.__relayListener({ type: "RELAY_CAPTURE" }, null, resolve);
     })""")

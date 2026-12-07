@@ -207,12 +207,15 @@ export async function captureGeminiConversation(): Promise<CapturePayload> {
   };
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === "RELAY_CAPTURE") {
-    captureGeminiConversation()
-      .then(payload => sendResponse({ ok: true, payload }))
-      .catch(err => sendResponse({ ok: false, error: String(err) }));
-    return true;
-  }
-  return false;
-});
+if (!(window as unknown as { __relayListenerRegistered?: boolean }).__relayListenerRegistered) {
+  (window as unknown as { __relayListenerRegistered?: boolean }).__relayListenerRegistered = true;
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === "RELAY_CAPTURE") {
+      captureGeminiConversation()
+        .then(payload => sendResponse({ ok: true, payload }))
+        .catch(err => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+    return false;
+  });
+}

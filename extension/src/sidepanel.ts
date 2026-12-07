@@ -29,7 +29,17 @@ handoffBtn.addEventListener("click", async () => {
       return;
     }
 
-    const cap = await chrome.tabs.sendMessage(tab.id, { type: "RELAY_CAPTURE" });
+    let cap: { ok?: boolean; payload?: any; error?: string } | undefined;
+    try {
+      cap = await chrome.tabs.sendMessage(tab.id, { type: "RELAY_CAPTURE" });
+    } catch {
+      // Tab was likely open before extension load/reload; inject content.js on demand.
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["content.js"]
+      });
+      cap = await chrome.tabs.sendMessage(tab.id, { type: "RELAY_CAPTURE" });
+    }
     if (!cap?.ok || !cap.payload) {
       showStatus("err", cap?.error || "Capture failed.");
       return;
