@@ -40,7 +40,7 @@
 
 <p align="center">
   <a href="https://github.com/divyansh-1615/relay/releases/download/v2.0.0/relay-demo.mp4">
-    <img src="docs/assets/relay-demo.gif" alt="Relay for Gemini Demo" width="360" />
+    <img src="docs/assets/relay-demo.gif" alt="Relay for Gemini Demo" width="720" />
   </a>
 </p>
 
