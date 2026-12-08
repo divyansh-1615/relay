@@ -39,11 +39,13 @@
 ## Demo
 
 <p align="center">
-  <video src="https://github.com/divyansh-1615/relay/raw/main/docs/assets/relay-demo.mp4" controls muted width="720"></video>
+  <a href="https://github.com/divyansh-1615/relay/releases/download/v2.0.0/relay-demo.mp4">
+    <img src="docs/assets/relay-demo.gif" alt="Relay for Gemini Demo" width="360" />
+  </a>
 </p>
 
 <p align="center">
-  <sub>If the inline player does not load in your browser, <a href="docs/assets/relay-demo.mp4">open or download <code>relay-demo.mp4</code> directly</a>.</sub>
+  <sub>Click the preview above to watch or download the full MP4 with audio (<a href="docs/assets/relay-demo.mp4"><code>docs/assets/relay-demo.mp4</code></a>).</sub>
 </p>
 
 ---
