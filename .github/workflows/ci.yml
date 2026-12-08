@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  companion:
+    name: Go Companion (Tests & Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: companion/go.sum
+      - name: Run Go tests
+        working-directory: companion
+        run: go test -v -race ./...
+      - name: Build relayd
+        working-directory: companion
+        run: go build -trimpath -ldflags="-s -w" -o ../dist/relayd ./cmd/relay-companion
+
+  extension:
+    name: Chrome & Edge Extension (Typecheck & Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: extension/package-lock.json
+      - name: Install dependencies
+        working-directory: extension
+        run: npm ci
+      - name: Typecheck & bundle
+        working-directory: extension
+        run: npm run build

@@ -20,6 +20,7 @@
 </p>
 
 <p align="center">
+  <img src="https://github.com/divyansh-1615/relay/actions/workflows/ci.yml/badge.svg" alt="CI" />
   <img src="https://img.shields.io/badge/Relay-v2.0.0-1a73e8?style=flat-square" alt="Relay v2.0.0" />
   <img src="https://img.shields.io/badge/License-MIT-34a853?style=flat-square" alt="MIT License" />
   <img src="https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.24+" />
@@ -180,6 +181,7 @@ relay/
 
 ---
 
-## License
+## Contributing & License
 
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).  
 Relay is released under the [MIT License](LICENSE).

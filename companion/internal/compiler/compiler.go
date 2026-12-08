@@ -335,7 +335,7 @@ func detectConflictsAndSupersession(items *[]models.CompiledItem, decisions, con
 		}
 		for j := 0; j < i; j++ {
 			prev := &(*items)[j]
-			if prev.State == "active" && strings.HasPrefix(prev.Topic, cat+":") && prev.Topic != it.Topic {
+			if prev.State == "active" && strings.HasPrefix(prev.Topic, cat+":") {
 				prev.State = "superseded"
 				prev.SupersededBy = it.ID
 				prev.UpdatedRevision = rev
@@ -375,10 +375,14 @@ func detectConflictsAndSupersession(items *[]models.CompiledItem, decisions, con
 				continue
 			}
 
+			if supersedeRe.MatchString(b.Text) {
+				continue
+			}
+
 			// Case 1: Active decision/constraint for termA vs explicit rejection of termA
 			sameTermNegated := termA == termB && ((a.State == "active" && b.State == "rejected") || (a.State == "rejected" && b.State == "active"))
 			// Case 2: Two active items choosing different mutually exclusive terms in the same category without supersession
-			mutuallyExclusiveActive := termA != termB && a.State == "active" && b.State == "active" && !supersedeRe.MatchString(b.Text)
+			mutuallyExclusiveActive := termA != termB && a.State == "active" && b.State == "active"
 
 			if sameTermNegated || mutuallyExclusiveActive {
 				cid := "cnf_" + shortHash(catA+":"+a.ID+":"+b.ID)
