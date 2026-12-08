@@ -170,7 +170,7 @@ relayd uninstall --delete-data                 # Remove services, manifests, MCP
 
 ```text
 relay/
-├── companion/          # Go headless daemon (relayd), SQLite WAL store, compiler, MCP, Native Messaging
+├── companion/          # Headless daemon (relayd), SQLite WAL store, compiler, MCP, Native Messaging
 ├── extension/          # Chrome & Edge MV3 extension (TypeScript, Material Design 3 UI, bundled fonts)
 ├── docs/               # ADRs, threat model, compatibility matrix, and media assets
 ├── scripts/            # Release packaging and video tooling
