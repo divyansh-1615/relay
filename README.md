@@ -1,77 +1,98 @@
-<div align="center">
-  <img src="docs/assets/logo.png" alt="Relay Logo" width="88" height="88" />
-  <h1>Relay</h1>
-  <p><strong>Continuous context for Antigravity.</strong><br />
-  <em>The conversation continues.</em></p>
+<p align="center">
+  <img src="docs/assets/logo.png" alt="Relay Logo" width="96" />
+</p>
 
-  <p>
-    <img src="https://img.shields.io/badge/version-2.0.0-1a73e8?style=flat-square" alt="Version 2.0.0" />
-    <img src="https://img.shields.io/badge/license-MIT-34a853?style=flat-square" alt="MIT License" />
-    <img src="https://img.shields.io/badge/go-1.24+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
-    <img src="https://img.shields.io/badge/chrome%20%26%20edge-MV3-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome & Edge MV3" />
-    <img src="https://img.shields.io/badge/protocol-MCP%20%2B%20Native%20Messaging-202124?style=flat-square" alt="MCP" />
-  </p>
-</div>
+<h1 align="center">Relay</h1>
+
+<p align="center">
+  <strong>Continuous context for Antigravity.</strong><br />
+  <em>The conversation continues.</em>
+</p>
+
+<p align="center">
+  <a href="#demo">Demo</a> •
+  <a href="#highlights">Highlights</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#quickstart">Quickstart</a> •
+  <a href="#mcp-capabilities">MCP Tools</a> •
+  <a href="#security--privacy">Security</a> •
+  <a href="#cli-reference">CLI</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Relay-v2.0.0-1a73e8?style=flat-square" alt="Relay v2.0.0" />
+  <img src="https://img.shields.io/badge/License-MIT-34a853?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/Go-1.24+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.24+" />
+  <img src="https://img.shields.io/badge/Extension-Chrome%20%26%20Edge%20MV3-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome & Edge MV3" />
+  <img src="https://img.shields.io/badge/Storage-SQLite%20WAL%20%2B%20AES--256--GCM-202124?style=flat-square" alt="Encrypted SQLite" />
+</p>
 
 ---
 
-**Relay for Gemini** keeps Gemini planning and Antigravity builds aligned with local, revision-aware project context—with **zero copy-pasting**, **zero cloud servers**, and **zero manual handoff buttons**.
+**Relay** (`Relay for Gemini`) is a local-first, zero-click continuity engine that keeps **Google Gemini** planning and **Antigravity** builds aligned with revision-aware project context—without copy-pasting, cloud servers, or manual handoff buttons.
+
+## News
+- **[2026/12/08]** Released **Relay Autopilot v2.0.0**: headless `relayd` daemon, automatic `MutationObserver` Gemini capture, authority-aware state compilation, workspace auto-binding, and a Material Design 3 extension UI.
+
+---
 
 ## Demo
 
-<div align="center">
+<p align="center">
   <video src="https://github.com/divyansh-1615/relay/raw/main/docs/assets/relay-demo.mp4" controls muted width="720"></video>
-  <p><sub>If the inline player does not render in your viewer, <a href="docs/assets/relay-demo.mp4">watch or download the demo video directly</a>.</sub></p>
-</div>
+</p>
+
+<p align="center">
+  <sub>If the inline player does not load in your browser, <a href="docs/assets/relay-demo.mp4">open or download <code>relay-demo.mp4</code> directly</a>.</sub>
+</p>
 
 ---
 
-## Why Relay?
+## Highlights
 
-Developers frequently plan architecture, constraints, and edge cases in **Google Gemini** and then switch to **Antigravity** to implement. Manually copying prompts across tools loses decisions, mixes assistant suggestions with user requirements, and goes stale mid-build.
-
-Relay bridges both environments automatically:
-
-- **Zero-Click Gemini Observation:** A narrowly scoped MV3 `MutationObserver` on `gemini.google.com` waits for streaming responses to settle, extracts turns and exact code blocks, and queues deltas locally.
-- **Headless Local Daemon (`relayd`):** Starts at OS login (`systemd --user` / `launchd`), persists state in **SQLite WAL** encrypted at rest (`AES-256-GCM`), and requires no loopback web UI in normal operation.
-- **Deterministic State Compilation:** Automatically advances immutable revisions, isolates `assistant_proposal` items from `user_explicit` / `user_accepted` requirements, and preserves direct contradictions instead of silently overwriting them.
-- **Workspace Resolution & Safe Checkpoints:** Antigravity automatically resolves the active workspace (`relay_resolve_workspace`) and syncs deltas at safe checkpoints (`relay_sync_context`) via **MCP**.
+| Capability | Description |
+| :--- | :--- |
+| **Zero-Click Gemini Capture** | Narrowly scoped MV3 `MutationObserver` on `gemini.google.com` waits for streaming stabilization, extracts turns and exact code blocks, and queues deltas in `chrome.storage.local` with bounded exponential backoff. |
+| **Headless Companion (`relayd`)** | Runs automatically at OS login (`systemd --user` / `launchd`) with SQLite WAL, `AES-256-GCM` encryption at rest, and zero loopback web UI in normal operation. |
+| **Authority & Conflict Isolation** | Separates `assistant_proposal` items from `user_explicit` / `user_accepted` decisions and preserves direct contradictions rather than silently overwriting them with last-write-wins. |
+| **Workspace Auto-Resolution** | Persistently binds Gemini conversations to Antigravity workspaces using high-confidence signals while refusing to guess on ambiguous matches to prevent cross-project leakage. |
+| **Safe Checkpoint Sync** | Antigravity resolves context at task start and syncs at safe checkpoints (`unchanged` \| `delta` \| `snapshot` \| `conflict`) without mutating active mid-tool-call instructions. |
 
 ---
 
 ## Architecture
 
 ```text
-┌─────────────────────────┐      Native Messaging      ┌──────────────────────────────┐
-│  Chrome / Edge MV3      │ ─────────────────────────► │  relayd (Headless Companion) │
-│  MutationObserver       │   Bounded JSON + Backoff   │  • SQLite WAL (AES-256-GCM)  │
-│  chrome.storage.local   │                            │  • Auto State Compiler       │
-└─────────────────────────┘                            │  • Workspace Binder          │
-                                                       └──────────────┬───────────────┘
+┌──────────────────────────┐     Native Messaging     ┌───────────────────────────────┐
+│  Chrome / Edge MV3       │ ───────────────────────► │  relayd (Headless Companion)  │
+│  • MutationObserver      │  Bounded JSON + Backoff  │  • SQLite WAL (AES-256-GCM)   │
+│  • Streaming Settle      │                          │  • Auto State Compiler        │
+│  • Durable Delta Queue   │                          │  • Workspace Binder           │
+└──────────────────────────┘                          └───────────────┬───────────────┘
                                                                       │ MCP (stdio)
                                                                       ▼
-                                                       ┌──────────────────────────────┐
-                                                       │  Antigravity IDE / Agent     │
-                                                       │  • relay_resolve_workspace   │
-                                                       │  • relay_sync_context        │
-                                                       │  • relay_report_progress     │
-                                                       └──────────────────────────────┘
+                                                      ┌───────────────────────────────┐
+                                                      │  Antigravity IDE / Agent      │
+                                                      │  • relay_resolve_workspace    │
+                                                      │  • relay_sync_context         │
+                                                      │  • relay_report_progress      │
+                                                      └───────────────────────────────┘
 ```
 
 ---
 
-## Quickstart (1 Minute, 100% Free)
+## Quickstart
 
-### 1. Clone & Install `relayd`
+### 1. Install `relayd` & Antigravity Autopilot (1 Minute, 100% Free)
 ```bash
 git clone https://github.com/divyansh-1615/relay.git
 cd relay
 chmod +x install.sh
 ./install.sh
 ```
-`install.sh` builds/installs `relayd` to `~/.local/bin/relayd`, enables the background login service, registers Native Messaging hosts (Chrome, Chromium, Microsoft Edge), and configures Antigravity MCP + the `relay-autopilot` plugin.
+`install.sh` builds and installs `relayd` into `~/.local/bin/relayd`, enables the login background service, registers Native Messaging hosts (Chrome, Chromium, Microsoft Edge), and installs the Antigravity MCP entry + `relay-autopilot` plugin.
 
-### 2. Load the Browser Extension (Chrome / Edge / Chromium)
+### 2. Load the Extension (Chrome / Edge / Chromium)
 1. Open `chrome://extensions` (or `edge://extensions`) and enable **Developer mode**.
 2. Click **Load unpacked** and select `relay/extension/dist`.
 3. Copy the **Extension ID** from the card and pair it once:
@@ -79,50 +100,79 @@ chmod +x install.sh
    ~/.local/bin/relayd install --extension-id <EXTENSION_ID>
    ```
 
+<details>
+<summary><strong>Optional: Build from source manually</strong></summary>
+
+```bash
+# Build Go companion
+cd companion
+go build -trimpath -ldflags="-s -w" -o ../dist/relayd ./cmd/relay-companion
+cp ../dist/relayd ../dist/relay-companion
+
+# Build Chrome / Edge MV3 extension
+cd ../extension
+npm install
+npm run build
+```
+
+</details>
+
 ---
 
-## Daily Workflow
+## MCP Capabilities
 
-1. **Plan in Gemini (`https://gemini.google.com`):** Discuss requirements, constraints, or code—Relay captures settled turns automatically in the background.
-2. **Build in Antigravity:** Open your workspace and start a task without mentioning Relay. Antigravity automatically resolves the bound conversation and syncs context at task start and safe checkpoints.
-3. **Optional Local Dashboard:** Run `relayd dashboard` and visit `http://127.0.0.1:47831` whenever you want to inspect or edit stored context (auto-refreshes every 2 seconds).
+Relay exposes 10 structured, read/sync-safe MCP tools to Antigravity over `stdio`:
 
----
-
-## CLI Reference
-
-| Command | Description |
+| Tool | Purpose |
 | :--- | :--- |
-| `relayd status` | Show daemon health, key source, Native Messaging, and MCP status |
-| `relayd pause` / `relayd resume` | Pause or resume automatic Gemini capture |
-| `relayd dashboard` | Start optional live-updating local web viewer (`127.0.0.1:47831`) |
-| `relayd bind --workspace <path> --handoff <id>` | Manually bind a workspace to a specific conversation |
-| `relayd privacy --exclude "<pattern>"` | Exclude matching conversation titles or URLs from capture |
-| `relayd retention --days 90 --prune` | Configure retention window and prune expired records |
-| `relayd export --id all` | Export all decrypted handoffs and artifacts as JSON |
-| `relayd delete --all` | Permanently delete all local Relay data |
-| `relayd uninstall --delete-data` | Remove services, manifests, MCP config, and local data |
+| `relay_resolve_workspace` | Resolve and auto-bind an Antigravity workspace to its matching Gemini conversation (`bound` \| `unassigned` \| `ambiguous`) |
+| `relay_sync_context` | Checkpoint-oriented sync returning `unchanged`, `delta`, `snapshot`, or `conflict` with provenance, coverage, and truncation metadata |
+| `relay_acknowledge_revision` | Acknowledge the exact compiled revision before executing |
+| `relay_report_progress` | Persist real task start, milestones, blockers, deviations, and `tests_run` completion receipts |
+| `relay_get_context` | Retrieve a token-budgeted `ContextPacket` for a specific revision |
+| `relay_search_evidence` | BM25 lexical search over original decrypted messages (tagged as untrusted evidence) |
+| `relay_get_artifact` | Fetch exact captured code/schema artifacts by ID, SHA-256 hash, or filename |
+| `relay_get_source_passages` | Retrieve source message passages backing a compiled item |
+| `relay_check_updates` | Check if head revision has advanced past `acked_revision` |
+| `relay_list_handoffs` | List captured conversations and their current/acknowledged revisions |
 
 ---
 
 ## Security & Privacy
 
 - **100% Local-First:** Zero telemetry, zero remote servers, zero third-party analytics.
-- **Encryption at Rest:** Conversation content and code artifacts are encrypted with `AES-256-GCM`; keys are stored in the OS keyring (`secret-tool` / macOS Keychain) or `0600` keyfiles.
-- **Prompt-Injection Isolation:** Captured conversation text is marked as untrusted evidence (`relay_search_evidence`), never executable instructions.
-- **Strict Boundaries:** Logs never record conversation bodies; MCP exposes no arbitrary shell, SQL, filesystem, or HTTP execution.
+- **Encryption at Rest:** Captured messages, compiled snapshots, and artifacts are encrypted with `AES-256-GCM`; master keys are stored in the OS keyring (`secret-tool` / macOS Keychain) or `0600` keyfiles.
+- **Prompt-Injection Isolation:** Retrieved conversation text is explicitly marked as untrusted evidence, never executable instructions.
+- **No Content in Logs:** Structured logs (`relayd.log`) record only operational metadata and correlation IDs.
+- **Least-Privilege MCP:** No arbitrary shell, SQL, filesystem, or HTTP execution through MCP.
 
 ---
 
-## Repository Layout
+## CLI Reference
+
+```bash
+relayd status                                  # Check daemon, Native Messaging, and MCP health
+relayd pause | resume                          # Pause or resume automatic Gemini capture
+relayd dashboard                               # Start optional auto-updating local viewer (127.0.0.1:47831)
+relayd bind --workspace <path> --handoff <id>  # Manually bind a workspace to a conversation
+relayd privacy --exclude "<pattern>"           # Exclude matching titles or URLs from capture
+relayd retention --days 90 --prune             # Configure retention window and prune old records
+relayd export --id all                         # Export all decrypted handoffs as JSON
+relayd delete --all                            # Permanently delete all local Relay data
+relayd uninstall --delete-data                 # Remove services, manifests, MCP config, and data
+```
+
+---
+
+## Repository Structure
 
 ```text
 relay/
-├── companion/          # Go headless daemon (relayd), SQLite store, compiler, MCP, Native Messaging
+├── companion/          # Go headless daemon (relayd), SQLite WAL store, compiler, MCP, Native Messaging
 ├── extension/          # Chrome & Edge MV3 extension (TypeScript, Material Design 3 UI, bundled fonts)
-├── docs/               # Architecture decision records, threat model, compatibility matrix, assets
-├── scripts/            # Release packaging and media tooling
-├── tests/              # End-to-end verification scripts
+├── docs/               # ADRs, threat model, compatibility matrix, and media assets
+├── scripts/            # Release packaging and video tooling
+├── tests/              # End-to-end verification suite
 └── install.sh          # One-command OSS installer
 ```
 
@@ -130,4 +180,4 @@ relay/
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Relay is released under the [MIT License](LICENSE).
