@@ -1,5 +1,7 @@
 export const PROTOCOL_VERSION = "1.0";
-export const ADAPTER_VERSION = "gemini-dom-1.0";
+export const ADAPTER_VERSION = "gemini-dom-2.0";
+export const MAX_QUEUE_ITEMS = 100;
+export const MAX_MESSAGE_BYTES = 900 * 1024;
 
 export type CoverageStatus = "COMPLETE" | "PARTIAL" | "UNKNOWN" | "FAILED";
 
@@ -24,6 +26,8 @@ export interface CapturedArtifact {
 }
 
 export interface CapturePayload {
+  delta_id?: string;
+  is_delta?: boolean;
   conversation_id: string;
   conversation_url: string;
   title: string;
@@ -38,9 +42,17 @@ export interface CapturePayload {
   artifacts: CapturedArtifact[];
 }
 
+export interface QueuedDelta {
+  id: string;
+  payload: CapturePayload;
+  attempts: number;
+  next_retry_at: number;
+  created_at: number;
+}
+
 export interface NativeRequest {
   protocol_version: string;
-  action: "ping" | "capture_handoff" | "list_handoffs";
+  action: "ping" | "capture_handoff" | "capture_delta" | "list_handoffs" | "get_status" | "set_paused";
   request_id: string;
   payload?: unknown;
 }

@@ -1,5 +1,8 @@
 import { ADAPTER_VERSION, CapturePayload, CapturedArtifact, CapturedMessage, CoverageStatus } from "./types";
 
+const SETTLE_DEBOUNCE_MS = 1200;
+const STREAMING_RECHECK_MS = 600;
+
 async function sha256Hex(text: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf))
@@ -14,7 +17,7 @@ function isStreaming(): boolean {
   if (stopBtn && (stopBtn as HTMLElement).offsetParent !== null) {
     return true;
   }
-  const streamingEl = document.querySelector('[data-is-streaming="true"], .response-streaming');
+  const streamingEl = document.querySelector('[data-is-streaming="true"], .response-streaming, .loading-indicator');
   return Boolean(streamingEl);
 }
 
@@ -78,7 +81,7 @@ function detectCoverage(container: Element | null, loadedCount: number): { statu
   if (hasLoadMore || container.scrollTop > 40) {
     return {
       status: "PARTIAL",
-      reason: "Older messages may remain unloaded above the current scroll position. Load older messages and retry for a complete handoff."
+      reason: "Older messages may remain unloaded above the current scroll position."
     };
   }
   if (container.scrollHeight <= container.clientHeight + 20) {
@@ -107,7 +110,7 @@ export async function captureGeminiConversation(): Promise<CapturePayload> {
       title,
       workspace: "",
       coverage: "FAILED",
-      coverage_reason: "Gemini is currently streaming a response. Wait for generation to finish and retry.",
+      coverage_reason: "Gemini is currently streaming a response.",
       loaded_count: 0,
       duration_ms: Math.round(performance.now() - start),
       adapter_version: ADAPTER_VERSION,
@@ -207,15 +210,133 @@ export async function captureGeminiConversation(): Promise<CapturePayload> {
   };
 }
 
-if (!(window as unknown as { __relayListenerRegistered?: boolean }).__relayListenerRegistered) {
-  (window as unknown as { __relayListenerRegistered?: boolean }).__relayListenerRegistered = true;
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg?.type === "RELAY_CAPTURE") {
-      captureGeminiConversation()
-        .then(payload => sendResponse({ ok: true, payload }))
-        .catch(err => sendResponse({ ok: false, error: String(err) }));
-      return true;
+class GeminiAutoObserver {
+  private observer: MutationObserver | null = null;
+  private settleTimer: number | null = null;
+  private currentUrl = window.location.href;
+  private lastDigestByConv = new Map<string, string>();
+  private sentFingerprintsByConv = new Map<string, Map<number, string>>();
+  private observedTarget: Element | null = null;
+
+  start() {
+    this.attachObserver();
+    this.scheduleCheck(SETTLE_DEBOUNCE_MS);
+
+    // Watch for SPA navigation changes
+    window.addEventListener("popstate", () => this.onRouteMaybeChanged());
+    chrome.runtime.onMessage.addListener(msg => {
+      if (msg?.type === "RELAY_ROUTE_CHANGED") {
+        this.onRouteMaybeChanged();
+      }
+    });
+    setInterval(() => this.onRouteMaybeChanged(), 1000);
+  }
+
+  private onRouteMaybeChanged() {
+    if (window.location.href !== this.currentUrl) {
+      this.currentUrl = window.location.href;
+      this.observedTarget = null;
+      this.attachObserver();
+      this.scheduleCheck(SETTLE_DEBOUNCE_MS);
+    } else if (!this.observedTarget || !document.contains(this.observedTarget)) {
+      this.attachObserver();
+      this.scheduleCheck(SETTLE_DEBOUNCE_MS);
     }
-    return false;
-  });
+  }
+
+  private findScopedContainer(): Element | null {
+    return (
+      document.querySelector("infinite-scroller, main [data-test-id='chat-history'], main") ||
+      document.querySelector("[role='main']")
+    );
+  }
+
+  private attachObserver() {
+    const target = this.findScopedContainer();
+    if (!target || target === this.observedTarget) {
+      return;
+    }
+    if (this.observer) {
+      this.observer.disconnect();
+    }
+    this.observedTarget = target;
+    this.observer = new MutationObserver(() => {
+      this.scheduleCheck(SETTLE_DEBOUNCE_MS);
+    });
+    this.observer.observe(target, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+  }
+
+  private scheduleCheck(delayMs: number) {
+    if (this.settleTimer !== null) {
+      window.clearTimeout(this.settleTimer);
+    }
+    this.settleTimer = window.setTimeout(() => {
+      this.settleTimer = null;
+      void this.flushIfStable();
+    }, delayMs);
+  }
+
+  private async flushIfStable() {
+    if (isStreaming()) {
+      this.scheduleCheck(STREAMING_RECHECK_MS);
+      return;
+    }
+
+    const payload = await captureGeminiConversation();
+    if (payload.coverage === "FAILED" && payload.messages.length === 0) {
+      // Safe failure: do not send empty/broken captures as conversation updates.
+      return;
+    }
+
+    const digestInput = payload.messages.map(m => `${m.ordinal}:${m.fingerprint}`).join("|");
+    const fullDigest = await sha256Hex(`${payload.conversation_id}:${payload.title}:${digestInput}`);
+    if (this.lastDigestByConv.get(payload.conversation_id) === fullDigest) {
+      return;
+    }
+
+    const prevMap = this.sentFingerprintsByConv.get(payload.conversation_id);
+    let outboundPayload: CapturePayload = payload;
+    if (prevMap && prevMap.size > 0 && payload.messages.length >= prevMap.size) {
+      const changed = payload.messages.filter(m => prevMap.get(m.ordinal) !== m.fingerprint);
+      if (changed.length > 0 && changed.length < payload.messages.length) {
+        const changedIds = new Set(changed.map(m => m.id));
+        outboundPayload = {
+          ...payload,
+          is_delta: true,
+          messages: changed,
+          artifacts: payload.artifacts.filter(a => changedIds.has(a.source_msg_id))
+        };
+      }
+    }
+
+    outboundPayload.delta_id = (await sha256Hex(`${payload.conversation_id}:${fullDigest}`)).slice(0, 16);
+
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "RELAY_AUTO_DELTA",
+        payload: outboundPayload
+      });
+      if (res?.ok) {
+        this.lastDigestByConv.set(payload.conversation_id, fullDigest);
+        const nextMap = new Map<number, string>();
+        for (const m of payload.messages) {
+          nextMap.set(m.ordinal, m.fingerprint);
+        }
+        this.sentFingerprintsByConv.set(payload.conversation_id, nextMap);
+      }
+    } catch {
+      // Extension context may be reloading; next mutation or route check will retry.
+    }
+  }
+}
+
+const g = window as unknown as { __relayAutopilotStarted?: boolean };
+if (!g.__relayAutopilotStarted) {
+  g.__relayAutopilotStarted = true;
+  const observer = new GeminiAutoObserver();
+  observer.start();
 }

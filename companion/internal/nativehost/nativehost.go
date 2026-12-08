@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/relay/companion/internal/config"
 	"github.com/relay/companion/internal/logging"
@@ -31,6 +32,11 @@ type Response struct {
 }
 
 func Serve(r io.Reader, w io.Writer, st *store.Store, lg *logging.Logger) error {
+	paths, _ := config.ResolvePaths()
+	return ServeWithPaths(r, w, st, lg, paths)
+}
+
+func ServeWithPaths(r io.Reader, w io.Writer, st *store.Store, lg *logging.Logger, paths config.Paths) error {
 	for {
 		var lenBuf [4]byte
 		if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
@@ -64,14 +70,14 @@ func Serve(r io.Reader, w io.Writer, st *store.Store, lg *logging.Logger) error 
 			continue
 		}
 
-		resp := handle(req, st, lg)
+		resp := handle(req, st, lg, paths)
 		if err := writeMsg(w, resp); err != nil {
 			return err
 		}
 	}
 }
 
-func handle(req Request, st *store.Store, lg *logging.Logger) Response {
+func handle(req Request, st *store.Store, lg *logging.Logger, paths config.Paths) Response {
 	if req.ProtocolVersion != config.ProtocolVersion {
 		return Response{
 			ProtocolVersion: config.ProtocolVersion,
@@ -81,27 +87,50 @@ func handle(req Request, st *store.Store, lg *logging.Logger) Response {
 		}
 	}
 
+	settings, _ := config.LoadSettings(paths)
+
 	switch req.Action {
 	case "ping":
 		return Response{
 			ProtocolVersion: config.ProtocolVersion,
 			RequestID:       req.RequestID,
 			OK:              true,
-			Data:            map[string]any{"status": "running", "version": "1.0.0"},
+			Data: map[string]any{
+				"status":  "running",
+				"version": "2.0.0",
+				"paused":  settings.Paused,
+			},
 		}
-	case "capture_handoff":
-		var input models.CaptureInput
-		if err := json.Unmarshal(req.Payload, &input); err != nil {
+	case "get_status":
+		handoffs, _ := st.ListHandoffs()
+		activity, _ := st.ListActivity(10)
+		return Response{
+			ProtocolVersion: config.ProtocolVersion,
+			RequestID:       req.RequestID,
+			OK:              true,
+			Data: map[string]any{
+				"status":         "running",
+				"version":        "2.0.0",
+				"paused":         settings.Paused,
+				"retention_days": settings.RetentionDays,
+				"handoff_count":  len(handoffs),
+				"activity":       activity,
+			},
+		}
+	case "set_paused":
+		var body struct {
+			Paused bool `json:"paused"`
+		}
+		if err := json.Unmarshal(req.Payload, &body); err != nil {
 			return Response{
 				ProtocolVersion: config.ProtocolVersion,
 				RequestID:       req.RequestID,
 				OK:              false,
-				Error:           "invalid capture payload: " + err.Error(),
+				Error:           "invalid payload: " + err.Error(),
 			}
 		}
-		h, err := st.RecordCapture(input)
-		if err != nil {
-			lg.Error("nativehost", "capture_handoff", req.RequestID, "CAPTURE_ERR", err.Error())
+		settings.Paused = body.Paused
+		if err := config.SaveSettings(paths, settings); err != nil {
 			return Response{
 				ProtocolVersion: config.ProtocolVersion,
 				RequestID:       req.RequestID,
@@ -113,7 +142,58 @@ func handle(req Request, st *store.Store, lg *logging.Logger) Response {
 			ProtocolVersion: config.ProtocolVersion,
 			RequestID:       req.RequestID,
 			OK:              true,
-			Data:            map[string]any{"handoff": h},
+			Data:            map[string]any{"paused": settings.Paused},
+		}
+	case "capture_handoff", "capture_delta":
+		if settings.Paused {
+			return Response{
+				ProtocolVersion: config.ProtocolVersion,
+				RequestID:       req.RequestID,
+				OK:              true,
+				Data:            map[string]any{"skipped": true, "reason": "Relay capture is paused"},
+			}
+		}
+		var input models.CaptureInput
+		if err := json.Unmarshal(req.Payload, &input); err != nil {
+			return Response{
+				ProtocolVersion: config.ProtocolVersion,
+				RequestID:       req.RequestID,
+				OK:              false,
+				Error:           "invalid capture payload: " + err.Error(),
+			}
+		}
+		for _, pat := range settings.PrivacyExcludePatterns {
+			p := strings.ToLower(strings.TrimSpace(pat))
+			if p != "" && (strings.Contains(strings.ToLower(input.Title), p) || strings.Contains(strings.ToLower(input.ConversationURL), p)) {
+				return Response{
+					ProtocolVersion: config.ProtocolVersion,
+					RequestID:       req.RequestID,
+					OK:              true,
+					Data:            map[string]any{"skipped": true, "reason": "excluded by privacy pattern"},
+				}
+			}
+		}
+		h, err := st.RecordCapture(input)
+		if err != nil {
+			lg.Error("nativehost", req.Action, req.RequestID, "CAPTURE_ERR", err.Error())
+			return Response{
+				ProtocolVersion: config.ProtocolVersion,
+				RequestID:       req.RequestID,
+				OK:              false,
+				Error:           err.Error(),
+			}
+		}
+		return Response{
+			ProtocolVersion: config.ProtocolVersion,
+			RequestID:       req.RequestID,
+			OK:              true,
+			Data: map[string]any{
+				"handoff_id":      h.ID,
+				"revision":        h.Revision,
+				"acked_revision":  h.AckedRevision,
+				"coverage_status": h.CoverageStatus,
+				"workspace":       h.Workspace,
+			},
 		}
 	case "list_handoffs":
 		list, err := st.ListHandoffs()

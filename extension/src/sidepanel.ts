@@ -1,78 +1,64 @@
+const statusChip = document.getElementById("statusChip")!;
+const statusChipText = document.getElementById("statusChipText")!;
 const companionState = document.getElementById("companionState")!;
-const statusBox = document.getElementById("statusBox")!;
-const handoffBtn = document.getElementById("handoffBtn") as HTMLButtonElement;
-const retryBtn = document.getElementById("retryBtn") as HTMLButtonElement;
+const captureMode = document.getElementById("captureMode")!;
+const queueState = document.getElementById("queueState")!;
+const pauseBtn = document.getElementById("pauseBtn") as HTMLButtonElement;
 
-function showStatus(kind: "ok" | "warn" | "err", text: string) {
-  statusBox.className = `status visible ${kind}`;
-  statusBox.textContent = text;
-}
+let isPaused = false;
 
-async function checkCompanion() {
-  companionState.textContent = "Checking local companion...";
-  const res = await chrome.runtime.sendMessage({ type: "RELAY_PING_COMPANION" });
-  if (res?.ok) {
-    companionState.textContent = "Local companion running";
-    companionState.style.color = "var(--success)";
-  } else {
-    companionState.textContent = `Companion disconnected: ${res?.error || "unavailable"}`;
-    companionState.style.color = "var(--danger)";
-  }
-}
-
-handoffBtn.addEventListener("click", async () => {
-  handoffBtn.disabled = true;
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !tab.url?.startsWith("https://gemini.google.com/")) {
-      showStatus("err", "Open a Gemini conversation at gemini.google.com first.");
-      return;
-    }
-
-    let cap: { ok?: boolean; payload?: any; error?: string } | undefined;
+async function fetchStatusWithRetry(retries = 2): Promise<any> {
+  for (let i = 0; i <= retries; i++) {
     try {
-      cap = await chrome.tabs.sendMessage(tab.id, { type: "RELAY_CAPTURE" });
-    } catch {
-      // Tab was likely open before extension load/reload; inject content.js on demand.
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ["content.js"]
-      });
-      cap = await chrome.tabs.sendMessage(tab.id, { type: "RELAY_CAPTURE" });
+      const res = await chrome.runtime.sendMessage({ type: "RELAY_GET_STATUS" });
+      if (res !== undefined) {
+        return res;
+      }
+    } catch (err) {
+      if (i === retries) {
+        return { ok: false, error: String((err as Error)?.message || err) };
+      }
     }
-    if (!cap?.ok || !cap.payload) {
-      showStatus("err", cap?.error || "Capture failed.");
-      return;
-    }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  return { ok: false, error: "Background worker unavailable" };
+}
 
-    if (cap.payload.coverage === "FAILED") {
-      showStatus("err", cap.payload.coverage_reason);
-      return;
-    }
+async function loadStatus() {
+  const res = await fetchStatusWithRetry();
+  const queued = typeof res?.queued_count === "number" ? res.queued_count : 0;
+  queueState.textContent = queued > 0 ? `${queued} pending` : "Empty";
 
-    const saved = await chrome.runtime.sendMessage({
-      type: "RELAY_SEND_CAPTURE",
-      payload: cap.payload
-    });
-    if (!saved?.ok) {
-      showStatus("err", saved?.error || "Failed to store capture in local companion.");
-      return;
-    }
+  if (res?.ok && res.data) {
+    isPaused = Boolean(res.data.paused);
+    companionState.textContent = `relayd v${res.data.version || "2.0.0"}`;
+    captureMode.textContent = isPaused ? "Paused" : "Automatic";
+    pauseBtn.textContent = isPaused ? "Resume" : "Pause";
+    pauseBtn.disabled = false;
 
-    const kind = cap.payload.coverage === "COMPLETE" ? "ok" : "warn";
-    showStatus(
-      kind,
-      `Captured ${cap.payload.loaded_count} messages (${cap.payload.coverage}). ${cap.payload.coverage_reason}`
-    );
-  } catch (err) {
-    showStatus("err", String(err));
+    statusChip.className = isPaused ? "status-chip paused" : "status-chip connected";
+    statusChipText.textContent = isPaused ? "Paused" : "Connected";
+  } else {
+    companionState.textContent = res?.error || "Disconnected";
+    captureMode.textContent = "Unavailable";
+    pauseBtn.disabled = true;
+
+    statusChip.className = "status-chip error";
+    statusChipText.textContent = "Disconnected";
+  }
+}
+
+pauseBtn.addEventListener("click", async () => {
+  pauseBtn.disabled = true;
+  try {
+    await chrome.runtime.sendMessage({ type: "RELAY_SET_PAUSED", paused: !isPaused });
+    await loadStatus();
   } finally {
-    handoffBtn.disabled = false;
+    pauseBtn.disabled = false;
   }
 });
 
-retryBtn.addEventListener("click", () => {
-  checkCompanion().catch(err => showStatus("err", String(err)));
-});
-
-checkCompanion().catch(() => {});
+loadStatus().catch(() => {});
+setInterval(() => {
+  loadStatus().catch(() => {});
+}, 5000);

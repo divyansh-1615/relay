@@ -26,13 +26,16 @@ type Paths struct {
 	PairingPath string
 	KeyPath     string
 	ConfigPath  string
+	PidPath     string
 }
 
 type Settings struct {
-	Port            int    `json:"port"`
-	RetentionDays   int    `json:"retention_days"`
-	ExtensionID     string `json:"extension_id,omitempty"`
-	AntigravityPath string `json:"antigravity_mcp_config,omitempty"`
+	Port                   int      `json:"port,omitempty"`
+	RetentionDays          int      `json:"retention_days"`
+	Paused                 bool     `json:"paused"`
+	PrivacyExcludePatterns []string `json:"privacy_exclude_patterns,omitempty"`
+	ExtensionID            string   `json:"extension_id,omitempty"`
+	AntigravityPath        string   `json:"antigravity_mcp_config,omitempty"`
 }
 
 func ResolvePaths() (Paths, error) {
@@ -83,6 +86,7 @@ func buildPaths(dataDir, configDir string) Paths {
 		PairingPath: filepath.Join(configDir, "pairing.token"),
 		KeyPath:     filepath.Join(configDir, "master.key"),
 		ConfigPath:  filepath.Join(configDir, "config.json"),
+		PidPath:     filepath.Join(dataDir, "relayd.pid"),
 	}
 }
 

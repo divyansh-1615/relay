@@ -52,6 +52,8 @@ func TestMCPEndToEndTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"relay_get_context","arguments":{"handoff_id":"` + pub.ID + `"}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"relay_acknowledge_revision","arguments":{"handoff_id":"` + pub.ID + `","revision":1,"consumer_id":"ag-test"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"relay_get_artifact","arguments":{"handoff_id":"` + pub.ID + `","artifact_ref":"` + pub.Artifacts[0].Hash + `"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"relay_resolve_workspace","arguments":{"workspace":"/home/dev/mcp-test"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"relay_sync_context","arguments":{"workspace":"/home/dev/mcp-test","known_revision":1,"current_task":"test mcp"}}}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -61,8 +63,8 @@ func TestMCPEndToEndTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("expected 6 JSON-RPC responses, got %d: %s", len(lines), out.String())
+	if len(lines) != 8 {
+		t.Fatalf("expected 8 JSON-RPC responses, got %d: %s", len(lines), out.String())
 	}
 	for i, line := range lines {
 		var resp map[string]any

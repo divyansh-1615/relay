@@ -1,81 +1,258 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="utf-8" />
   <title>Relay</title>
   <style>
-    :root {
-      --canvas: #f6f7f4;
-      --surface: #ffffff;
-      --ink: #191b18;
-      --muted: #737a72;
-      --line: #dfe3db;
-      --accent: #175cd3;
-      --success: #217a52;
-      --warning: #946200;
-      --warning-soft: #fff5db;
-      --danger: #b42318;
-      --danger-soft: #fff0ee;
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("fonts/plus-jakarta-sans-500.woff2") format("woff2");
+      font-weight: 500;
+      font-style: normal;
+      font-display: swap;
     }
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("fonts/plus-jakarta-sans-600.woff2") format("woff2");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Roboto";
+      src: url("fonts/roboto-400.woff2") format("woff2");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Roboto";
+      src: url("fonts/roboto-500.woff2") format("woff2");
+      font-weight: 500;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --surface-variant: #f1f3f4;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --primary-container: #e8f0fe;
+      --on-primary-container: #174ea6;
+      --success-container: #e6f4ea;
+      --on-success-container: #137333;
+      --warn-container: #fef7e0;
+      --on-warn-container: #b06000;
+      --error-container: #fce8e6;
+      --on-error-container: #c5221f;
+      --text: #202124;
+      --text-secondary: #5f6368;
+      --outline: #dadce0;
+      --hairline: #e8eaed;
+      --radius-lg: 20px;
+      --radius-pill: 9999px;
+    }
+
     * { box-sizing: border-box; }
+
     body {
       margin: 0;
       padding: 16px;
-      background: var(--canvas);
-      color: var(--ink);
-      font: 13px/1.5 Inter, ui-sans-serif, -apple-system, sans-serif;
+      font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
     }
-    h1 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
-    p { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 4px 2px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      object-fit: cover;
+      border: 1px solid var(--hairline);
+    }
+
+    .brand-title {
+      font-family: "Plus Jakarta Sans", "Roboto", sans-serif;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--surface-variant);
+      color: var(--text-secondary);
+    }
+
+    .status-chip.connected {
+      background: var(--success-container);
+      color: var(--on-success-container);
+    }
+
+    .status-chip.paused {
+      background: var(--warn-container);
+      color: var(--on-warn-container);
+    }
+
+    .status-chip.error {
+      background: var(--error-container);
+      color: var(--on-error-container);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
     .card {
       background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 14px;
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-lg);
+      padding: 18px;
       margin-bottom: 12px;
     }
-    .btn {
-      width: 100%;
-      height: 36px;
-      border-radius: 7px;
-      border: 1px solid var(--accent);
-      background: var(--accent);
-      color: #fff;
+
+    .card-label {
+      font-size: 11px;
       font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .metric-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+    }
+
+    .metric-row:first-of-type {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    .metric-key { color: var(--text-secondary); }
+    .metric-val { font-weight: 500; color: var(--text); }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 14px;
+    }
+
+    .btn-tonal {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border: none;
+      border-radius: var(--radius-pill);
+      padding: 8px 20px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
       cursor: pointer;
+      transition: filter 0.15s;
     }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--ink);
-      border-color: var(--line);
-      margin-top: 8px;
+
+    .btn-tonal:hover:not(:disabled) { filter: brightness(0.95); }
+    .btn-tonal:disabled { opacity: 0.5; cursor: default; }
+
+    .info-card {
+      background: var(--bg);
+      border: 1px solid var(--outline);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      font-size: 13px;
+      color: var(--text-secondary);
     }
-    .status {
+
+    .info-card strong {
+      color: var(--text);
+      font-weight: 500;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px;
-      padding: 10px;
+      background: var(--surface-variant);
+      padding: 2px 6px;
       border-radius: 6px;
-      margin-top: 10px;
-      display: none;
+      color: var(--text);
     }
-    .status.visible { display: block; }
-    .status.warn { background: var(--warning-soft); color: var(--warning); }
-    .status.err { background: var(--danger-soft); color: var(--danger); }
-    .status.ok { background: #e9f5ee; color: var(--success); }
   </style>
 </head>
 <body>
-  <h1>Relay</h1>
-  <p>Explicit Gemini to Antigravity continuity</p>
-
-  <div class="card">
-    <div id="companionState" style="font-size:12px; color:var(--muted); margin-bottom:10px;">
-      Checking local companion...
+  <div class="header">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="Relay logo" />
+      <div>
+        <div class="brand-title">Relay</div>
+        <div style="font-size: 11px; color: var(--text-secondary); line-height: 1.2;">Continuous context for Antigravity</div>
+      </div>
     </div>
-    <button class="btn" id="handoffBtn">Hand off to Antigravity</button>
-    <button class="btn btn-secondary" id="retryBtn">Check companion</button>
-    <div class="status" id="statusBox" role="status" aria-live="polite"></div>
+    <span id="statusChip" class="status-chip">
+      <span class="dot"></span>
+      <span id="statusChipText">Checking</span>
+    </span>
   </div>
 
-  <script src="sidepanel.js" type="module"></script>
+  <div class="card">
+    <div class="card-label">Autopilot Companion</div>
+    <div class="metric-row">
+      <span class="metric-key">Daemon</span>
+      <span id="companionState" class="metric-val">Checking...</span>
+    </div>
+    <div class="metric-row">
+      <span class="metric-key">Capture</span>
+      <span id="captureMode" class="metric-val">—</span>
+    </div>
+    <div class="metric-row">
+      <span class="metric-key">Outbound queue</span>
+      <span id="queueState" class="metric-val">Empty</span>
+    </div>
+    <div class="actions">
+      <button id="pauseBtn" class="btn-tonal" disabled>Pause</button>
+    </div>
+  </div>
+
+  <div class="info-card">
+    <strong>The conversation continues.</strong>
+    Keeps Gemini planning and Antigravity builds aligned with local, revision-aware project context. To inspect or modify stored context, run <code>relayd dashboard</code> locally.
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
 </body>
 </html>

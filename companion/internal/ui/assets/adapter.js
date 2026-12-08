@@ -134,5 +134,10 @@
       if (summary) summary.textContent = "Companion unavailable";
       console.error("Relay bootstrap failed:", err);
     });
+    setInterval(() => {
+      if (document.visibilityState === "visible") {
+        window.RelayUI.refresh().catch(() => {});
+      }
+    }, 2000);
   }
 })();

@@ -251,19 +251,44 @@ func (s *Server) dispatchTool(name string, args map[string]any) (any, bool) {
 			return map[string]any{"error": "invalid state; must be started, in_progress, blocked, completed, or failed"}, true
 		}
 		rep := models.ProgressReport{
-			HandoffID:  hid,
-			Revision:   rev,
-			ConsumerID: str("consumer_id"),
-			State:      state,
-			Summary:    summary,
-			TestsRun:   strSlice(args["tests_run"]),
-			Deviations: strSlice(args["deviations"]),
-			Questions:  strSlice(args["questions"]),
+			HandoffID:   hid,
+			Revision:    rev,
+			ConsumerID:  str("consumer_id"),
+			State:       state,
+			Summary:     summary,
+			Implemented: strSlice(args["implemented"]),
+			TestsRun:    strSlice(args["tests_run"]),
+			Deviations:  strSlice(args["deviations"]),
+			Questions:   strSlice(args["questions"]),
+			ArtifactIDs: strSlice(args["artifact_ids"]),
 		}
 		if err := s.store.ReportProgress(rep); err != nil {
 			return map[string]any{"error": err.Error()}, true
 		}
 		return map[string]any{"recorded": true, "handoff_id": hid, "revision": rev, "state": state}, false
+
+	case "relay_resolve_workspace":
+		ws := str("workspace")
+		if ws == "" {
+			return map[string]any{"error": "workspace is required"}, true
+		}
+		res, err := s.store.ResolveWorkspace(ws, str("repo_fingerprint"), str("task"))
+		if err != nil {
+			return map[string]any{"error": err.Error()}, true
+		}
+		return res, false
+
+	case "relay_sync_context":
+		ws := str("workspace")
+		hid := str("handoff_id")
+		if ws == "" && hid == "" {
+			return map[string]any{"error": "workspace or handoff_id is required"}, true
+		}
+		res, err := s.store.SyncContext(ws, hid, str("repo_fingerprint"), num("known_revision", 0), str("current_task"), num("token_budget", 1200))
+		if err != nil {
+			return map[string]any{"error": err.Error()}, true
+		}
+		return res, false
 
 	case "relay_check_updates":
 		hid := str("handoff_id")
@@ -412,6 +437,35 @@ func toolDefinitions() []map[string]any {
 					"item_text":  map[string]any{"type": "string"},
 				},
 				"required": []string{"handoff_id", "item_text"},
+			},
+		},
+		{
+			"name":        "relay_resolve_workspace",
+			"description": "Resolve and automatically bind an Antigravity workspace to its matching Gemini conversation without cross-project leakage.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"workspace":        map[string]any{"type": "string"},
+					"repo_fingerprint": map[string]any{"type": "string"},
+					"task":             map[string]any{"type": "string"},
+				},
+				"required": []string{"workspace"},
+			},
+		},
+		{
+			"name":        "relay_sync_context",
+			"description": "Checkpoint-oriented context sync returning unchanged, delta, snapshot, or conflict with revision, provenance, coverage, omissions, and truncation metadata.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"workspace":        map[string]any{"type": "string"},
+					"handoff_id":       map[string]any{"type": "string"},
+					"repo_fingerprint": map[string]any{"type": "string"},
+					"known_revision":   map[string]any{"type": "integer"},
+					"current_task":     map[string]any{"type": "string"},
+					"token_budget":     map[string]any{"type": "integer"},
+				},
+				"required": []string{"workspace"},
 			},
 		},
 	}

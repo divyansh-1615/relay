@@ -57,11 +57,18 @@ func TestCaptureReconciliationEncryptionAndRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordCapture: %v", err)
 	}
-	if h.Revision != 0 {
-		t.Fatalf("expected revision 0 before publish, got %d", h.Revision)
+	if h.Revision != 1 {
+		t.Fatalf("expected automatic head revision 1, got %d", h.Revision)
 	}
 	if len(h.Artifacts) != 1 {
 		t.Fatalf("expected 1 extracted artifact, got %d", len(h.Artifacts))
+	}
+	// Assistant proposal in m2 ("We will use Postgres for metadata") must NOT be promoted to active Decisions without explicit user acceptance.
+	if len(h.Decisions) != 0 {
+		t.Fatalf("assistant proposal leaked into active decisions: %v", h.Decisions)
+	}
+	if len(h.ProposedItems) == 0 {
+		t.Fatalf("expected assistant proposal in ProposedItems")
 	}
 
 	// Verify encryption at rest: raw SQLite file must NOT contain plaintext secretPhrase
@@ -73,40 +80,17 @@ func TestCaptureReconciliationEncryptionAndRevisions(t *testing.T) {
 		t.Fatalf("plaintext conversation text leaked into SQLite file on disk!")
 	}
 
-	// Re-capture same conversation: must not duplicate messages or artifacts
+	// Re-capture same conversation: must be idempotent (revision stays 1, no duplicate messages/artifacts)
 	h2, err := st.RecordCapture(input)
 	if err != nil {
 		t.Fatalf("RecordCapture repeat: %v", err)
 	}
-	if len(h2.Source) != 3 || len(h2.Artifacts) != 1 {
-		t.Fatalf("repeat capture duplicated state: msgs=%d arts=%d", len(h2.Source), len(h2.Artifacts))
-	}
-
-	// Publish Revision 1
-	h2.Goal = "Ship ingestion pipeline cleanly"
-	pub1, err := st.PublishRevision(*h2)
-	if err != nil {
-		t.Fatalf("PublishRevision 1: %v", err)
-	}
-	if pub1.Revision != 1 {
-		t.Fatalf("expected revision 1, got %d", pub1.Revision)
-	}
-
-	// Save draft edit without mutating Revision 1
-	pub1.Goal = "Modified draft goal for Rev 2"
-	if _, err := st.SaveDraft(*pub1); err != nil {
-		t.Fatalf("SaveDraft: %v", err)
-	}
-	rev1Snap, err := st.GetRevision(pub1.ID, 1)
-	if err != nil {
-		t.Fatalf("GetRevision 1: %v", err)
-	}
-	if rev1Snap.Goal != "Ship ingestion pipeline cleanly" {
-		t.Fatalf("Revision 1 was mutated by SaveDraft! got %q", rev1Snap.Goal)
+	if h2.Revision != 1 || len(h2.Source) != 3 || len(h2.Artifacts) != 1 {
+		t.Fatalf("repeat capture not idempotent: rev=%d msgs=%d arts=%d", h2.Revision, len(h2.Source), len(h2.Artifacts))
 	}
 
 	// Acknowledge Revision 1
-	ack, err := st.AcknowledgeRevision(pub1.ID, 1, "antigravity-test")
+	ack, err := st.AcknowledgeRevision(h2.ID, 1, "antigravity-test")
 	if err != nil {
 		t.Fatalf("AcknowledgeRevision: %v", err)
 	}
@@ -114,10 +98,14 @@ func TestCaptureReconciliationEncryptionAndRevisions(t *testing.T) {
 		t.Fatalf("expected ack rev 1, got %d", ack.Revision)
 	}
 
-	// Publish Revision 2 and confirm acked_revision remains 1
-	pub2, err := st.PublishRevision(*pub1)
+	// New user message advances head to Revision 2 automatically while acked_revision remains 1
+	input.Messages = append(input.Messages, models.CapturedMessage{
+		ID: "m4", Ordinal: 4, Role: "user", Text: "Sounds good, confirmed, we will use PostgreSQL.",
+	})
+	input.LoadedCount = 4
+	pub2, err := st.RecordCapture(input)
 	if err != nil {
-		t.Fatalf("PublishRevision 2: %v", err)
+		t.Fatalf("RecordCapture rev 2: %v", err)
 	}
 	if pub2.Revision != 2 || pub2.AckedRevision != 1 {
 		t.Fatalf("expected rev=2 acked=1, got rev=%d acked=%d", pub2.Revision, pub2.AckedRevision)
@@ -145,5 +133,102 @@ func TestCaptureReconciliationEncryptionAndRevisions(t *testing.T) {
 	remaining, _ := st.ListHandoffs()
 	if len(remaining) != 0 {
 		t.Fatalf("expected 0 handoffs after delete, got %d", len(remaining))
+	}
+}
+
+func TestAutopilotWorkspaceResolutionSyncAndConflicts(t *testing.T) {
+	st, _ := newTestStore(t)
+
+	// Two ambiguous conversations mentioning "payments"
+	_, err := st.RecordCapture(models.CaptureInput{
+		ConversationID: "conv_pay_1",
+		Title:          "Payments API v1",
+		Workspace:      "payments",
+		Coverage:       models.CoverageComplete,
+		LoadedCount:    1,
+		AdapterVersion: "gemini-dom-2.0",
+		Messages: []models.CapturedMessage{
+			{ID: "p1", Ordinal: 1, Role: "user", Text: "We will use PostgreSQL for the payments ledger."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RecordCapture pay1: %v", err)
+	}
+	_, err = st.RecordCapture(models.CaptureInput{
+		ConversationID: "conv_pay_2",
+		Title:          "Payments API v2",
+		Workspace:      "payments",
+		Coverage:       models.CoverageComplete,
+		LoadedCount:    1,
+		AdapterVersion: "gemini-dom-2.0",
+		Messages: []models.CapturedMessage{
+			{ID: "p2", Ordinal: 1, Role: "user", Text: "We will use SQLite for the payments cache."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RecordCapture pay2: %v", err)
+	}
+
+	// Ambiguous workspace must NOT auto-bind or leak context
+	resAmb, err := st.ResolveWorkspace("/home/dev/payments", "", "")
+	if err != nil {
+		t.Fatalf("ResolveWorkspace ambiguous: %v", err)
+	}
+	if resAmb.Status != "ambiguous" {
+		t.Fatalf("expected ambiguous status, got %s", resAmb.Status)
+	}
+
+	// Unique high-confidence workspace auto-binds
+	hUnique, err := st.RecordCapture(models.CaptureInput{
+		ConversationID: "conv_orch",
+		Title:          "orchestrator-core",
+		Workspace:      "orchestrator-core",
+		Coverage:       models.CoverageComplete,
+		LoadedCount:    2,
+		AdapterVersion: "gemini-dom-2.0",
+		Messages: []models.CapturedMessage{
+			{ID: "o1", Ordinal: 1, Role: "user", Text: "We will use PostgreSQL for orchestrator-core state."},
+			{ID: "o2", Ordinal: 2, Role: "user", Text: "We will use SQLite for orchestrator-core state."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RecordCapture unique: %v", err)
+	}
+	if len(hUnique.Conflicts) == 0 {
+		t.Fatalf("expected direct contradiction between PostgreSQL and SQLite to be preserved as conflict")
+	}
+
+	resBound, err := st.ResolveWorkspace("/home/dev/orchestrator-core", "", "")
+	if err != nil {
+		t.Fatalf("ResolveWorkspace bound: %v", err)
+	}
+	if resBound.Status != "bound" || resBound.HandoffID != hUnique.ID {
+		t.Fatalf("expected bound to %s, got %+v", hUnique.ID, resBound)
+	}
+
+	// SyncContext with database task surfaces conflict
+	syncConflict, err := st.SyncContext("/home/dev/orchestrator-core", "", "", 0, "Configure database schema", 1200)
+	if err != nil {
+		t.Fatalf("SyncContext conflict: %v", err)
+	}
+	if syncConflict.Status != "conflict" {
+		t.Fatalf("expected conflict status for database task, got %s", syncConflict.Status)
+	}
+
+	// SyncContext with unrelated task returns snapshot, then unchanged when known_revision == head
+	syncSnap, err := st.SyncContext("/home/dev/orchestrator-core", "", "", 0, "Fix typo in README", 1200)
+	if err != nil {
+		t.Fatalf("SyncContext snapshot: %v", err)
+	}
+	if syncSnap.Status != "snapshot" || syncSnap.Revision != 1 {
+		t.Fatalf("expected snapshot rev 1, got status=%s rev=%d", syncSnap.Status, syncSnap.Revision)
+	}
+
+	syncUnchanged, err := st.SyncContext("/home/dev/orchestrator-core", "", "", 1, "Fix typo in README", 1200)
+	if err != nil {
+		t.Fatalf("SyncContext unchanged: %v", err)
+	}
+	if syncUnchanged.Status != "unchanged" {
+		t.Fatalf("expected unchanged, got %s", syncUnchanged.Status)
 	}
 }

@@ -34,22 +34,85 @@ func (s *Store) RecordCapture(input models.CaptureInput) (*models.Handoff, error
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	var existing *models.Handoff
-	var existingID string
-	err := s.db.QueryRow("SELECT id FROM handoffs WHERE conversation_id = ?", input.ConversationID).Scan(&existingID)
+	var existingID, existingDigest string
+	err := s.db.QueryRow("SELECT id, COALESCE(content_digest, '') FROM handoffs WHERE conversation_id = ?", input.ConversationID).Scan(&existingID, &existingDigest)
 	if err == nil {
 		existing, _ = s.GetHandoff(existingID)
+		if existing != nil {
+			existing.ContentDigest = existingDigest
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 
-	compiled, artifacts := compiler.CompileCapture(existing, input)
-	draftJSON, err := json.Marshal(compiled)
+	// If capture failed with no messages, record failed run without clobbering existing head.
+	if input.Coverage == models.CoverageFailed && len(input.Messages) == 0 {
+		if existing != nil {
+			return existing, fmt.Errorf("capture failed: %s", input.CoverageReason)
+		}
+		return nil, fmt.Errorf("capture failed: %s", input.CoverageReason)
+	}
+
+	// Merge incremental delta messages with existing messages if IsDelta is set.
+	mergedInput := input
+	if input.IsDelta && existing != nil {
+		existingMsgs, _ := s.listMessagesWithFingerprints(existing.ID)
+		byOrdinal := make(map[int]models.CapturedMessage, len(existingMsgs)+len(input.Messages))
+		for _, m := range existingMsgs {
+			byOrdinal[m.Ordinal] = m
+		}
+		for _, m := range input.Messages {
+			if m.Fingerprint == "" {
+				m.Fingerprint = crypto.SHA256Hex(fmt.Sprintf("%s:%d:%s", m.Role, m.Ordinal, m.Text))
+			}
+			byOrdinal[m.Ordinal] = m
+		}
+		var merged []models.CapturedMessage
+		maxOrd := 0
+		for ord := range byOrdinal {
+			if ord > maxOrd {
+				maxOrd = ord
+			}
+		}
+		for ord := 1; ord <= maxOrd; ord++ {
+			if m, ok := byOrdinal[ord]; ok {
+				merged = append(merged, m)
+			}
+		}
+		mergedInput.Messages = merged
+		if mergedInput.LoadedCount < len(merged) {
+			mergedInput.LoadedCount = len(merged)
+		}
+	}
+
+	newDigest := compiler.ComputeContentDigest(mergedInput.Messages, mergedInput.Artifacts)
+	if existing != nil && existing.Revision > 0 && existingDigest != "" && existingDigest == newDigest {
+		// Idempotent: no content change, do not advance head revision.
+		return existing, nil
+	}
+
+	nextRev := 1
+	if existing != nil && existing.Revision > 0 {
+		nextRev = existing.Revision + 1
+	}
+
+	compiled, artifacts := compiler.CompileCapture(existing, mergedInput, nextRev)
+	compiled.ContentDigest = newDigest
+
+	snapJSON, err := json.Marshal(compiled)
 	if err != nil {
 		return nil, err
 	}
-	draftEnc, err := s.km.Encrypt(string(draftJSON))
+	snapEnc, err := s.km.Encrypt(string(snapJSON))
 	if err != nil {
 		return nil, err
+	}
+
+	var deltaEnc string
+	if compiled.ProposedDelta != nil {
+		if dBytes, dErr := json.Marshal(compiled.ProposedDelta); dErr == nil {
+			deltaEnc, _ = s.km.Encrypt(string(dBytes))
+		}
 	}
 
 	tx, err := s.db.Begin()
@@ -59,8 +122,8 @@ func (s *Store) RecordCapture(input models.CaptureInput) (*models.Handoff, error
 	defer tx.Rollback()
 
 	var est any
-	if input.EstimatedTotal != nil {
-		est = *input.EstimatedTotal
+	if mergedInput.EstimatedTotal != nil {
+		est = *mergedInput.EstimatedTotal
 	}
 
 	if existing == nil {
@@ -69,26 +132,39 @@ func (s *Store) RecordCapture(input models.CaptureInput) (*models.Handoff, error
 				id, conversation_id, conversation_url, title, workspace, status,
 				current_revision, acked_revision, build_state, draft_json_enc,
 				coverage_status, coverage_reason, loaded_count, estimated_total,
-				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			compiled.ID, input.ConversationID, input.ConversationURL,
-			compiled.Title, compiled.Workspace, string(compiled.Status),
-			compiled.Build, draftEnc, string(input.Coverage), input.CoverageReason,
-			input.LoadedCount, est, now, now,
+				content_digest, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, 'active', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			compiled.ID, mergedInput.ConversationID, mergedInput.ConversationURL,
+			compiled.Title, compiled.Workspace, nextRev,
+			compiled.Build, snapEnc, string(mergedInput.Coverage), mergedInput.CoverageReason,
+			mergedInput.LoadedCount, est, newDigest, now, now,
 		); err != nil {
 			return nil, fmt.Errorf("insert handoff: %w", err)
 		}
 	} else {
 		if _, err := tx.Exec(`
 			UPDATE handoffs SET
-				conversation_url = ?, draft_json_enc = ?, coverage_status = ?,
-				coverage_reason = ?, loaded_count = ?, estimated_total = ?, updated_at = ?
+				conversation_url = ?, title = ?, status = 'active',
+				current_revision = ?, build_state = ?, draft_json_enc = ?,
+				coverage_status = ?, coverage_reason = ?, loaded_count = ?,
+				estimated_total = ?, content_digest = ?, updated_at = ?
 			WHERE id = ?`,
-			input.ConversationURL, draftEnc, string(input.Coverage),
-			input.CoverageReason, input.LoadedCount, est, now, compiled.ID,
+			mergedInput.ConversationURL, compiled.Title,
+			nextRev, compiled.Build, snapEnc,
+			string(mergedInput.Coverage), mergedInput.CoverageReason, mergedInput.LoadedCount,
+			est, newDigest, now, compiled.ID,
 		); err != nil {
 			return nil, fmt.Errorf("update handoff capture: %w", err)
 		}
+	}
+
+	revID := fmt.Sprintf("rev_%s_%d", compiled.ID, nextRev)
+	if _, err := tx.Exec(`
+		INSERT INTO revisions (id, handoff_id, revision, snapshot_json_enc, delta_json_enc, provenance_json, published_at)
+		VALUES (?, ?, ?, ?, ?, '{}', ?)`,
+		revID, compiled.ID, nextRev, snapEnc, deltaEnc, now,
+	); err != nil {
+		return nil, fmt.Errorf("insert immutable revision: %w", err)
 	}
 
 	nano := time.Now().UTC().Format(time.RFC3339Nano)
@@ -98,13 +174,13 @@ func (s *Store) RecordCapture(input models.CaptureInput) (*models.Handoff, error
 			id, handoff_id, coverage_status, coverage_reason, loaded_count,
 			estimated_total, duration_ms, adapter_version, created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		runID, compiled.ID, string(input.Coverage), input.CoverageReason,
-		input.LoadedCount, est, input.DurationMs, input.AdapterVersion, now,
+		runID, compiled.ID, string(mergedInput.Coverage), mergedInput.CoverageReason,
+		mergedInput.LoadedCount, est, mergedInput.DurationMs, mergedInput.AdapterVersion, now,
 	); err != nil {
 		return nil, fmt.Errorf("insert capture_run: %w", err)
 	}
 
-	for _, msg := range input.Messages {
+	for _, msg := range mergedInput.Messages {
 		fp := msg.Fingerprint
 		if fp == "" {
 			fp = crypto.SHA256Hex(fmt.Sprintf("%s:%d:%s", msg.Role, msg.Ordinal, msg.Text))
@@ -145,11 +221,11 @@ func (s *Store) RecordCapture(input models.CaptureInput) (*models.Handoff, error
 	}
 
 	evtID := "evt_" + crypto.SHA256Hex("cap:"+compiled.ID+":"+nano)[:12]
-	detail := fmt.Sprintf("%s · %d messages captured (%s)", compiled.Title, input.LoadedCount, input.Coverage)
+	detail := fmt.Sprintf("%s · Rev %d (%d messages, %s)", compiled.Title, nextRev, mergedInput.LoadedCount, mergedInput.Coverage)
 	if _, err := tx.Exec(`
 		INSERT INTO activity_events (id, handoff_id, icon, title, detail, created_at)
 		VALUES (?, ?, 'relay', ?, ?, ?)`,
-		evtID, compiled.ID, "Gemini conversation captured", detail, now,
+		evtID, compiled.ID, fmt.Sprintf("Auto-compiled Revision %d", nextRev), detail, now,
 	); err != nil {
 		return nil, fmt.Errorf("insert activity: %w", err)
 	}
@@ -741,6 +817,27 @@ func (s *Store) listMessages(handoffID string) ([]models.SourceMsg, error) {
 		var m models.SourceMsg
 		var enc string
 		if err := rows.Scan(&m.ID, &m.Ordinal, &m.Role, &enc); err != nil {
+			return nil, err
+		}
+		m.Text, _ = s.km.Decrypt(enc)
+		list = append(list, m)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) listMessagesWithFingerprints(handoffID string) ([]models.CapturedMessage, error) {
+	rows, err := s.db.Query(`
+		SELECT id, ordinal, role, text_enc, fingerprint, captured_at
+		FROM messages WHERE handoff_id = ? ORDER BY ordinal ASC`, handoffID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []models.CapturedMessage
+	for rows.Next() {
+		var m models.CapturedMessage
+		var enc string
+		if err := rows.Scan(&m.ID, &m.Ordinal, &m.Role, &enc, &m.Fingerprint, &m.CapturedAt); err != nil {
 			return nil, err
 		}
 		m.Text, _ = s.km.Decrypt(enc)

@@ -25,14 +25,35 @@ type SourceRef struct {
 	Excerpt   string `json:"excerpt,omitempty"`
 }
 
+const (
+	AuthorityUserExplicit      = "user_explicit"
+	AuthorityUserAccepted      = "user_accepted"
+	AuthorityAssistantProposal = "assistant_proposal"
+	AuthorityInferred          = "inferred"
+	AuthorityRepoObserved      = "repository_observed"
+)
+
 type CompiledItem struct {
-	ID         string      `json:"id"`
-	Kind       string      `json:"kind"` // decision, constraint, requirement, rejected, question, acceptance, task
-	Text       string      `json:"text"`
-	State      string      `json:"state"` // active, proposed, superseded, rejected
-	Origin     string      `json:"origin"` // inferred, user
-	SupersededBy string    `json:"superseded_by,omitempty"`
-	Sources    []SourceRef `json:"sources,omitempty"`
+	ID              string      `json:"id"`
+	Kind            string      `json:"kind"` // decision, constraint, requirement, rejected, question, acceptance, task, conflict
+	Text            string      `json:"text"`
+	Authority       string      `json:"authority"` // user_explicit, user_accepted, assistant_proposal, inferred, repository_observed
+	Confidence      float64     `json:"confidence,omitempty"`
+	State           string      `json:"state"` // active, proposed, superseded, rejected, conflict
+	Origin          string      `json:"origin,omitempty"` // legacy alias
+	Topic           string      `json:"topic,omitempty"`
+	SupersededBy    string      `json:"superseded_by,omitempty"`
+	CreatedRevision int         `json:"created_revision"`
+	UpdatedRevision int         `json:"updated_revision"`
+	Sources         []SourceRef `json:"sources,omitempty"`
+}
+
+type ConflictItem struct {
+	ID               string         `json:"id"`
+	Topic            string         `json:"topic"`
+	Description      string         `json:"description"`
+	Items            []CompiledItem `json:"items"`
+	DetectedRevision int            `json:"detected_revision"`
 }
 
 type Artifact struct {
@@ -57,6 +78,8 @@ type CapturedMessage struct {
 }
 
 type CaptureInput struct {
+	DeltaID         string            `json:"delta_id,omitempty"`
+	IsDelta         bool              `json:"is_delta,omitempty"`
 	ConversationID  string            `json:"conversation_id"`
 	ConversationURL string            `json:"conversation_url"`
 	Title           string            `json:"title"`
@@ -89,6 +112,9 @@ type Handoff struct {
 	Acceptance       []string       `json:"acceptance"`
 	Rejected         []string       `json:"rejected,omitempty"`
 	Items            []CompiledItem `json:"items,omitempty"`
+	ProposedItems    []CompiledItem `json:"proposed_items,omitempty"`
+	Conflicts        []ConflictItem `json:"conflicts,omitempty"`
+	ContentDigest    string         `json:"content_digest,omitempty"`
 	Loaded           int            `json:"loaded"`
 	Estimated        string         `json:"estimated"`
 	Coverage         string         `json:"coverage"`
@@ -181,4 +207,59 @@ type BootstrapPayload struct {
 	Handoffs    []Handoff          `json:"handoffs"`
 	Activity    []ActivityEvent    `json:"activity"`
 	Connections []ConnectionStatus `json:"connections"`
+}
+
+type WorkspaceBinding struct {
+	ID              string  `json:"id"`
+	WorkspacePath   string  `json:"workspace_path"`
+	WorkspaceName   string  `json:"workspace_name"`
+	RepoFingerprint string  `json:"repo_fingerprint,omitempty"`
+	HandoffID       string  `json:"handoff_id"`
+	ConversationID  string  `json:"conversation_id"`
+	Confidence      float64 `json:"confidence"`
+	BindingSource   string  `json:"binding_source"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
+}
+
+type WorkspaceCandidate struct {
+	HandoffID      string  `json:"handoff_id"`
+	ConversationID string  `json:"conversation_id"`
+	Title          string  `json:"title"`
+	Workspace      string  `json:"workspace"`
+	Confidence     float64 `json:"confidence"`
+	Reason         string  `json:"reason"`
+}
+
+type WorkspaceResolution struct {
+	Status         string               `json:"status"` // bound, unassigned, ambiguous
+	Workspace      string               `json:"workspace"`
+	HandoffID      string               `json:"handoff_id,omitempty"`
+	ConversationID string               `json:"conversation_id,omitempty"`
+	Title          string               `json:"title,omitempty"`
+	Confidence     float64              `json:"confidence,omitempty"`
+	BindingSource  string               `json:"binding_source,omitempty"`
+	Candidates     []WorkspaceCandidate `json:"candidates,omitempty"`
+	Message        string               `json:"message,omitempty"`
+}
+
+type SyncResult struct {
+	Status          string               `json:"status"` // unchanged, delta, snapshot, conflict, unassigned, ambiguous
+	HandoffID       string               `json:"handoff_id,omitempty"`
+	Workspace       string               `json:"workspace"`
+	Revision        int                  `json:"revision"`
+	KnownRevision   int                  `json:"known_revision"`
+	CoverageStatus  CoverageStatus       `json:"coverage_status,omitempty"`
+	CoverageWarning string               `json:"coverage_warning,omitempty"`
+	Provenance      []SourceRef          `json:"provenance,omitempty"`
+	Delta           *RevisionDelta       `json:"delta,omitempty"`
+	Snapshot        *ContextPacket       `json:"snapshot,omitempty"`
+	Conflicts       []ConflictItem       `json:"conflicts,omitempty"`
+	Resolution      *WorkspaceResolution `json:"resolution,omitempty"`
+	Artifacts       []Artifact           `json:"artifacts,omitempty"`
+	Omitted         []string             `json:"omitted,omitempty"`
+	Truncated       bool                 `json:"truncated,omitempty"`
+	EstimatedTokens int                  `json:"estimated_tokens,omitempty"`
+	TokenBudget     int                  `json:"token_budget,omitempty"`
+	Note            string               `json:"note,omitempty"`
 }

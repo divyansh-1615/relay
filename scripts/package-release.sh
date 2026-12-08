@@ -8,21 +8,26 @@ STAGE="$DIST/relay-v1.0.0-linux-amd64"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/extension"
 
-echo "==> Building relay-companion..."
-(cd "$ROOT/companion" && go build -trimpath -ldflags="-s -w" -o "$STAGE/relay-companion" ./cmd/relay-companion)
+echo "==> Building relayd / relay-companion..."
+(cd "$ROOT/companion" && go build -trimpath -ldflags="-s -w" -o "$STAGE/relayd" ./cmd/relay-companion)
+cp "$STAGE/relayd" "$STAGE/relay-companion"
+systemctl --user stop relayd.service 2>/dev/null || true
+cp "$STAGE/relayd" "$DIST/relayd"
 cp "$STAGE/relay-companion" "$DIST/relay-companion"
+systemctl --user start relayd.service 2>/dev/null || true
 
 echo "==> Building Chrome MV3 extension..."
 (cd "$ROOT/extension" && npm run build)
 cp -r "$ROOT/extension/dist/"* "$STAGE/extension/"
 
 cp "$ROOT/README.md" "$STAGE/" 2>/dev/null || true
+cp "$ROOT/install.sh" "$STAGE/" 2>/dev/null || true
 
 echo "==> Creating release archive..."
 (cd "$DIST" && tar -czf "relay-v1.0.0-linux-amd64.tar.gz" "relay-v1.0.0-linux-amd64")
 
 echo "==> Generating SHA256SUMS..."
-(cd "$DIST" && sha256sum relay-companion relay-v1.0.0-linux-amd64.tar.gz > SHA256SUMS)
+(cd "$DIST" && sha256sum relayd relay-companion relay-v1.0.0-linux-amd64.tar.gz > SHA256SUMS)
 
 echo "==> Generating SBOM..."
 python3 - "$ROOT" "$DIST/sbom.json" <<'PY'

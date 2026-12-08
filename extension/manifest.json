@@ -1,12 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "Relay — Gemini to Antigravity Continuity",
-  "version": "1.0.0",
-  "description": "Explicitly capture Gemini web conversations into your local Relay companion for Antigravity.",
+  "name": "Relay for Gemini",
+  "short_name": "Relay",
+  "version": "2.0.0",
+  "description": "Keeps Gemini planning and Antigravity builds aligned with local, revision-aware project context.",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": [
     "sidePanel",
     "nativeMessaging",
-    "activeTab",
+    "storage",
+    "alarms",
+    "tabs",
     "scripting"
   ],
   "host_permissions": [
@@ -23,7 +33,13 @@
     "default_path": "sidepanel.html"
   },
   "action": {
-    "default_title": "Open Relay Side Panel"
+    "default_title": "Relay — Continuous context for Antigravity",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "content_scripts": [
     {
