@@ -2,7 +2,6 @@ const statusChip = document.getElementById("statusChip")!;
 const statusChipText = document.getElementById("statusChipText")!;
 const companionState = document.getElementById("companionState")!;
 const captureMode = document.getElementById("captureMode")!;
-const agState = document.getElementById("agState")!;
 const queueState = document.getElementById("queueState")!;
 const pauseBtn = document.getElementById("pauseBtn") as HTMLButtonElement;
 
@@ -34,7 +33,6 @@ async function loadStatus() {
     isPaused = Boolean(res.data.paused);
     companionState.textContent = `relayd v${res.data.version || "2.0.0"}`;
     captureMode.textContent = isPaused ? "Paused" : "Automatic";
-    agState.textContent = String(res.data.antigravity_state || "Idle");
     pauseBtn.textContent = isPaused ? "Resume" : "Pause";
     pauseBtn.disabled = false;
 
@@ -43,7 +41,6 @@ async function loadStatus() {
   } else {
     companionState.textContent = res?.error || "Disconnected";
     captureMode.textContent = "Unavailable";
-    agState.textContent = "—";
     pauseBtn.disabled = true;
 
     statusChip.className = "status-chip error";
