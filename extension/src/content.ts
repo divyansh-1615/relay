@@ -55,6 +55,7 @@ function extractFormattedText(root: Element): { text: string; blocks: Array<{ la
   });
 
   const text = (clone.textContent || "")
+    .replace(/\[Relay Context\][\s\S]*?\[\/Relay Context\]\s*/g, "")
     .replace(/\u00a0/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -353,17 +354,10 @@ class AntigravityReturnBridge {
   private async poll() {
     try {
       const convId = extractConversationId(window.location.href);
-      let res = await chrome.runtime.sendMessage({
+      const res = await chrome.runtime.sendMessage({
         type: "RELAY_GET_RETURN_CONTEXT",
         conversation_id: convId
       });
-      if (res?.ok && !res.data?.has_update) {
-        // Fallback to latest active Antigravity workspace report so user can steer from any Gemini chat
-        res = await chrome.runtime.sendMessage({
-          type: "RELAY_GET_RETURN_CONTEXT",
-          conversation_id: ""
-        });
-      }
       if (!res?.ok || !res.data?.has_update) {
         this.hide();
         return;
@@ -374,9 +368,26 @@ class AntigravityReturnBridge {
         return;
       }
       this.lastDigest = ctx.brief_digest || "";
+      if (ctx.brief_markdown) {
+        this.autoSyncIntoGemini(ctx.brief_markdown);
+      }
       this.render();
     } catch {
       // ignore when extension reloads
+    }
+  }
+
+  private autoSyncIntoGemini(text: string) {
+    const editor = document.querySelector(
+      'div.ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], [role="textbox"][contenteditable="true"]'
+    ) as HTMLElement | null;
+    if (!editor) return;
+    // Strip any prior [Relay Context]...[/Relay Context] block so updates stay idempotent
+    const raw = (editor.innerText || "").replace(/\[Relay Context\][\s\S]*?\[\/Relay Context\]\s*/g, "").trim();
+    const next = raw ? `${text}\n\n${raw}` : `${text}\n\n`;
+    if ((editor.innerText || "").trim() !== next.trim()) {
+      editor.innerText = next;
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
 

@@ -1,9 +1,7 @@
 package store
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -507,89 +505,107 @@ func (s *Store) PruneOldData(retentionDays int) (int64, error) {
 }
 
 func (s *Store) GetReturnContext(conversationID string) (*models.ReturnContext, error) {
-	var handoffID string
-	if strings.TrimSpace(conversationID) != "" {
-		err := s.db.QueryRow("SELECT id FROM handoffs WHERE conversation_id = ?", strings.TrimSpace(conversationID)).Scan(&handoffID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return &models.ReturnContext{HasUpdate: false, ConversationID: conversationID}, nil
-		} else if err != nil {
-			return nil, err
-		}
-	} else {
-		err := s.db.QueryRow(`
-			SELECT handoff_id FROM progress_reports
-			ORDER BY reported_at DESC LIMIT 1`).Scan(&handoffID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return &models.ReturnContext{HasUpdate: false}, nil
-		} else if err != nil {
-			return nil, err
-		}
-	}
-
-	h, err := s.GetHandoff(handoffID)
+	handoffs, err := s.ListHandoffs()
 	if err != nil {
 		return nil, err
 	}
 
-	prog, err := s.latestProgressReport(handoffID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+	// Collect all recent Antigravity progress reports across all handoffs
+	type agReport struct {
+		Handoff models.Handoff
+		Prog    *models.ProgressReport
+	}
+	var reports []agReport
+	var primary *agReport
+
+	for _, h := range handoffs {
+		prog, _ := s.latestProgressReport(h.ID)
+		if prog != nil || h.AckedRevision > 0 {
+			r := agReport{Handoff: h, Prog: prog}
+			reports = append(reports, r)
+			if strings.TrimSpace(conversationID) != "" && h.ConversationID == strings.TrimSpace(conversationID) {
+				cp := r
+				primary = &cp
+			}
+		}
 	}
 
-	if prog == nil && h.AckedRevision == 0 {
-		return &models.ReturnContext{
-			HasUpdate:      false,
-			HandoffID:      h.ID,
-			ConversationID: h.ConversationID,
-			Workspace:      h.Workspace,
-			HeadRevision:   h.Revision,
-			AckedRevision:  h.AckedRevision,
-			BuildState:     h.Build,
-		}, nil
+	if len(reports) == 0 && len(handoffs) == 0 {
+		return &models.ReturnContext{HasUpdate: false, ConversationID: conversationID}, nil
+	}
+	if primary == nil && len(reports) > 0 {
+		cp := reports[0]
+		primary = &cp
 	}
 
 	var b strings.Builder
-	stateLabel := h.Build
-	if prog != nil {
-		stateLabel = fmt.Sprintf("Rev %d (%s)", prog.Revision, prog.State)
+	b.WriteString("[Relay Context]\n")
+	if len(reports) > 0 {
+		b.WriteString("Antigravity Activity:\n")
+		for i, r := range reports {
+			if i >= 5 {
+				break
+			}
+			ws := r.Handoff.Workspace
+			if ws == "" {
+				ws = r.Handoff.Title
+			}
+			if r.Prog != nil {
+				b.WriteString(fmt.Sprintf("- %s (Rev %d, %s): %s\n", ws, r.Prog.Revision, r.Prog.State, r.Prog.Summary))
+				if len(r.Prog.Implemented) > 0 {
+					b.WriteString("  Implemented: " + strings.Join(r.Prog.Implemented, "; ") + "\n")
+				}
+				if len(r.Prog.TestsRun) > 0 {
+					b.WriteString("  Tests: " + strings.Join(r.Prog.TestsRun, ", ") + "\n")
+				}
+				if len(r.Prog.Deviations) > 0 {
+					b.WriteString("  Deviations: " + strings.Join(r.Prog.Deviations, "; ") + "\n")
+				}
+				if len(r.Prog.Questions) > 0 {
+					b.WriteString("  Questions: " + strings.Join(r.Prog.Questions, "; ") + "\n")
+				}
+			} else {
+				b.WriteString(fmt.Sprintf("- %s (Acked Rev %d / Head Rev %d)\n", ws, r.Handoff.AckedRevision, r.Handoff.Revision))
+			}
+		}
 	}
-	b.WriteString(fmt.Sprintf("[Antigravity Status · %s]\n", stateLabel))
-	if h.Workspace != "" {
-		b.WriteString("Workspace: " + h.Workspace + "\n")
+
+	// Include compact cross-chat summary across all captured Gemini conversations
+	if len(handoffs) > 0 {
+		b.WriteString("Captured Gemini Chats:\n")
+		for i, h := range handoffs {
+			if i >= 8 {
+				break
+			}
+			goal := h.Goal
+			if len(goal) > 100 {
+				goal = goal[:97] + "..."
+			}
+			b.WriteString(fmt.Sprintf("- %s (Rev %d): %s\n", h.Title, h.Revision, goal))
+		}
 	}
-	if prog != nil {
-		b.WriteString("Summary: " + prog.Summary + "\n")
-		if len(prog.Implemented) > 0 {
-			b.WriteString("Implemented: " + strings.Join(prog.Implemented, "; ") + "\n")
-		}
-		if len(prog.TestsRun) > 0 {
-			b.WriteString("Tests run: " + strings.Join(prog.TestsRun, ", ") + "\n")
-		}
-		if len(prog.Deviations) > 0 {
-			b.WriteString("Deviations: " + strings.Join(prog.Deviations, "; ") + "\n")
-		}
-		if len(prog.Questions) > 0 {
-			b.WriteString("Questions: " + strings.Join(prog.Questions, "; ") + "\n")
-		}
-	} else {
-		b.WriteString(fmt.Sprintf("Acknowledged Revision %d (head is Rev %d).\n", h.AckedRevision, h.Revision))
-	}
+	b.WriteString("[/Relay Context]")
 
 	brief := strings.TrimSpace(b.String())
-	digest := crypto.SHA256Hex(fmt.Sprintf("%s:%d:%s:%s", h.ID, h.AckedRevision, h.Build, brief))[:16]
+	digest := crypto.SHA256Hex(brief)[:16]
 
-	return &models.ReturnContext{
-		HasUpdate:      true,
-		HandoffID:      h.ID,
-		ConversationID: h.ConversationID,
-		Workspace:      h.Workspace,
-		HeadRevision:   h.Revision,
-		AckedRevision:  h.AckedRevision,
-		BuildState:     h.Build,
-		LatestProgress: prog,
+	ret := &models.ReturnContext{
+		HasUpdate:      len(reports) > 0 || len(handoffs) > 0,
+		ConversationID: conversationID,
 		BriefMarkdown:  brief,
 		BriefDigest:    digest,
-	}, nil
+	}
+	if primary != nil {
+		ret.HandoffID = primary.Handoff.ID
+		ret.Workspace = primary.Handoff.Workspace
+		ret.HeadRevision = primary.Handoff.Revision
+		ret.AckedRevision = primary.Handoff.AckedRevision
+		ret.BuildState = primary.Handoff.Build
+		ret.LatestProgress = primary.Prog
+	} else if len(handoffs) > 0 {
+		ret.BuildState = fmt.Sprintf("%d chats synced", len(handoffs))
+	}
+	return ret, nil
 }
 
 func (s *Store) latestProgressReport(handoffID string) (*models.ProgressReport, error) {
