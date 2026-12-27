@@ -290,6 +290,65 @@ func (s *Server) dispatchTool(name string, args map[string]any) (any, bool) {
 		}
 		return res, false
 
+	case "relay_get_antigravity_status":
+		ret, err := s.store.GetReturnContext(str("conversation_id"))
+		if err != nil {
+			return map[string]any{"error": err.Error()}, true
+		}
+		return ret, false
+
+	case "relay_steer_antigravity":
+		directive := str("directive")
+		if directive == "" {
+			return map[string]any{"error": "directive is required"}, true
+		}
+		hid := str("handoff_id")
+		ws := str("workspace")
+		if hid == "" && ws != "" {
+			if res, err := s.store.ResolveWorkspace(ws, "", directive); err == nil && res.HandoffID != "" {
+				hid = res.HandoffID
+			}
+		}
+		if hid == "" {
+			handoffs, err := s.store.ListHandoffs()
+			if err == nil && len(handoffs) > 0 {
+				hid = handoffs[0].ID
+			}
+		}
+		if hid == "" {
+			return map[string]any{"error": "no bound handoff found; pass handoff_id or workspace"}, true
+		}
+		h, err := s.store.GetHandoff(hid)
+		if err != nil {
+			return map[string]any{"error": "handoff not found: " + err.Error()}, true
+		}
+		nextOrd := len(h.Source) + 1
+		updated, err := s.store.RecordCapture(models.CaptureInput{
+			IsDelta:        true,
+			ConversationID: h.ConversationID,
+			Title:          h.Title,
+			Workspace:      h.Workspace,
+			Coverage:       h.CoverageStatus,
+			LoadedCount:    nextOrd,
+			AdapterVersion: "relay-mcp-directive",
+			Messages: []models.CapturedMessage{
+				{
+					Ordinal: nextOrd,
+					Role:    "user",
+					Text:    directive,
+				},
+			},
+		})
+		if err != nil {
+			return map[string]any{"error": err.Error()}, true
+		}
+		return map[string]any{
+			"queued":     true,
+			"handoff_id": updated.ID,
+			"revision":   updated.Revision,
+			"workspace":  updated.Workspace,
+		}, false
+
 	case "relay_check_updates":
 		hid := str("handoff_id")
 		if hid == "" {
@@ -466,6 +525,29 @@ func toolDefinitions() []map[string]any {
 					"token_budget":     map[string]any{"type": "integer"},
 				},
 				"required": []string{"workspace"},
+			},
+		},
+		{
+			"name":        "relay_get_antigravity_status",
+			"description": "Retrieve Antigravity's latest build status, tests_run, deviations, and a summary of all captured Gemini chats.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"conversation_id": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			"name":        "relay_steer_antigravity",
+			"description": "Send a user directive or requirement update to Antigravity, advancing the Relay head revision for automatic checkpoint pickup.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"directive":  map[string]any{"type": "string"},
+					"workspace":  map[string]any{"type": "string"},
+					"handoff_id": map[string]any{"type": "string"},
+				},
+				"required": []string{"directive"},
 			},
 		},
 	}

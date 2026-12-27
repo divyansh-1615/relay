@@ -102,6 +102,28 @@ func runSubcommand(sub string, args []string) {
 		mcpSrv := mcp.NewServer(st, logger)
 		fatalIf(mcpSrv.Serve(os.Stdin, os.Stdout))
 
+	case "mcp-http":
+		fs := flag.NewFlagSet("mcp-http", flag.ExitOnError)
+		port := fs.Int("port", 47832, "loopback HTTP MCP port")
+		auth := fs.Bool("auth", false, "require Bearer pairing token")
+		_ = fs.Parse(args)
+		token := ""
+		if *auth {
+			t, err := config.LoadOrCreatePairingToken(paths)
+			fatalIf(err)
+			token = t
+		}
+		mcpSrv := mcp.NewServer(st, logger)
+		addr := fmt.Sprintf("127.0.0.1:%d", *port)
+		logger.Info("mcp-http", "listen", "", "listening on "+addr)
+		fmt.Fprintf(os.Stderr, "Relay HTTP MCP connector listening on http://%s/mcp\n", addr)
+		httpSrv := &http.Server{
+			Addr:              addr,
+			Handler:           mcpSrv.Handler(token),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		fatalIf(httpSrv.ListenAndServe())
+
 	case "install":
 		fs := flag.NewFlagSet("install", flag.ExitOnError)
 		extID := fs.String("extension-id", "", "Chrome extension ID")
@@ -308,7 +330,7 @@ func resolveBinaryPath() string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: relayd <daemon|native-host|mcp|install|uninstall|repair|status|pause|resume|retention|privacy|bind|diagnostics|export|delete|version>")
+	fmt.Fprintln(os.Stderr, "Usage: relayd <daemon|native-host|mcp|mcp-http|dashboard|install|uninstall|repair|status|pause|resume|retention|privacy|bind|diagnostics|export|delete|version>")
 }
 
 func fatalIf(err error) {

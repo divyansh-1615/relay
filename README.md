@@ -146,6 +146,8 @@ Relay exposes 10 structured, read/sync-safe MCP tools to Antigravity over `stdio
 | `relay_search_evidence` | BM25 lexical search over original decrypted messages (tagged as untrusted evidence) |
 | `relay_get_artifact` | Fetch exact captured code/schema artifacts by ID, SHA-256 hash, or filename |
 | `relay_get_source_passages` | Retrieve source message passages backing a compiled item |
+| `relay_get_antigravity_status` | Retrieve Antigravity's latest build status, `tests_run`, deviations, and all captured Gemini chats |
+| `relay_steer_antigravity` | Send a steering directive to Antigravity from a Gemini connector / MCP client, advancing the head revision |
 | `relay_check_updates` | Check if head revision has advanced past `acked_revision` |
 | `relay_list_handoffs` | List captured conversations and their current/acknowledged revisions |
 
@@ -165,6 +167,7 @@ Relay exposes 10 structured, read/sync-safe MCP tools to Antigravity over `stdio
 
 ```bash
 relayd status                                  # Check daemon, Native Messaging, and MCP health
+relayd mcp-http --port 47832 --auth            # Expose Streamable HTTP MCP connector at /mcp
 relayd pause | resume                          # Pause or resume automatic Gemini capture
 relayd dashboard                               # Start optional auto-updating local viewer (127.0.0.1:47831)
 relayd bind --workspace <path> --handoff <id>  # Manually bind a workspace to a conversation

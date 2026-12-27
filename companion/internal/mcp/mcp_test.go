@@ -3,6 +3,8 @@ package mcp_test
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,5 +76,23 @@ func TestMCPEndToEndTools(t *testing.T) {
 		if resp["error"] != nil {
 			t.Fatalf("line %d unexpected rpc error: %v", i, resp["error"])
 		}
+	}
+
+	// Test HTTP MCP connector endpoint (POST /mcp) with relay_steer_antigravity & relay_get_antigravity_status
+	hnd := srv.Handler("secret-tok")
+	ts := httptest.NewServer(hnd)
+	defer ts.Close()
+
+	reqBody := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"relay_steer_antigravity","arguments":{"workspace":"/home/dev/mcp-test","directive":"We will use SQLite WAL only."}}}`
+	httpReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(reqBody))
+	httpReq.Header.Set("Authorization", "Bearer secret-tok")
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpResp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		t.Fatalf("http mcp post: %v", err)
+	}
+	defer httpResp.Body.Close()
+	if httpResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK from /mcp, got %d", httpResp.StatusCode)
 	}
 }
