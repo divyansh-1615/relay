@@ -30,9 +30,10 @@
 
 ---
 
-**Relay** (`Relay for Gemini`) is a local-first, zero-click continuity engine that keeps **Google Gemini** planning and **Antigravity** builds aligned with revision-aware project context—without copy-pasting, cloud servers, or manual handoff buttons.
+**Relay** (`Relay for Gemini`) is a local-first, **two-way** continuity engine between **Google Gemini** and **Antigravity**—automatically syncing Gemini planning into Antigravity while surfacing live Antigravity progress, tests, and blockers back in Gemini Web so you can steer builds directly from your chat.
 
 ## News
+- **[2026/12/27]** Added **Two-Way Return Context**: Antigravity’s live build state, `tests_run`, deviations, and questions now surface as a non-intrusive Material 3 pill on `gemini.google.com` with 1-click **Insert into Gemini** to steer Antigravity from chat.
 - **[2026/12/08]** Released **Relay Autopilot v2.0.0**: headless `relayd` daemon, automatic `MutationObserver` Gemini capture, authority-aware state compilation, workspace auto-binding, and a Material Design 3 extension UI.
 
 ---
@@ -120,6 +121,14 @@ npm run build
 ```
 
 </details>
+
+---
+
+## Two-Way Workflow
+
+1. **Plan in Gemini (`https://gemini.google.com`):** Discuss requirements, constraints, or code—Relay captures settled turns automatically in the background.
+2. **Build in Antigravity:** Open your workspace and start a task without mentioning Relay. Antigravity resolves the bound conversation, syncs context at safe checkpoints, and reports real progress (`tests_run`, blockers, completion).
+3. **Steer Antigravity from Gemini:** As Antigravity reports progress, a collapsible Material 3 **Antigravity** pill appears in the bottom-right of `gemini.google.com`. Click **Insert into Gemini** (or **Copy**) to feed Antigravity's live status back into Gemini and guide the next iteration.
 
 ---
 
