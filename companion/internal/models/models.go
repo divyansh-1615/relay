@@ -263,3 +263,16 @@ type SyncResult struct {
 	TokenBudget     int                  `json:"token_budget,omitempty"`
 	Note            string               `json:"note,omitempty"`
 }
+
+type ReturnContext struct {
+	HasUpdate      bool            `json:"has_update"`
+	HandoffID      string          `json:"handoff_id,omitempty"`
+	ConversationID string          `json:"conversation_id,omitempty"`
+	Workspace      string          `json:"workspace,omitempty"`
+	HeadRevision   int             `json:"head_revision"`
+	AckedRevision  int             `json:"acked_revision"`
+	BuildState     string          `json:"build_state,omitempty"`
+	LatestProgress *ProgressReport `json:"latest_progress,omitempty"`
+	BriefMarkdown  string          `json:"brief_markdown,omitempty"`
+	BriefDigest    string          `json:"brief_digest,omitempty"`
+}

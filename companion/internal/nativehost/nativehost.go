@@ -104,18 +104,46 @@ func handle(req Request, st *store.Store, lg *logging.Logger, paths config.Paths
 	case "get_status":
 		handoffs, _ := st.ListHandoffs()
 		activity, _ := st.ListActivity(10)
+		retCtx, _ := st.GetReturnContext("")
+		agState := "Idle"
+		if retCtx != nil && retCtx.HasUpdate && retCtx.BuildState != "" {
+			agState = retCtx.BuildState
+		}
 		return Response{
 			ProtocolVersion: config.ProtocolVersion,
 			RequestID:       req.RequestID,
 			OK:              true,
 			Data: map[string]any{
-				"status":         "running",
-				"version":        "2.0.0",
-				"paused":         settings.Paused,
-				"retention_days": settings.RetentionDays,
-				"handoff_count":  len(handoffs),
-				"activity":       activity,
+				"status":            "running",
+				"version":           "2.0.0",
+				"paused":            settings.Paused,
+				"retention_days":    settings.RetentionDays,
+				"handoff_count":     len(handoffs),
+				"antigravity_state": agState,
+				"activity":          activity,
 			},
+		}
+	case "get_return_context":
+		var body struct {
+			ConversationID string `json:"conversation_id"`
+		}
+		if len(req.Payload) > 0 {
+			_ = json.Unmarshal(req.Payload, &body)
+		}
+		retCtx, err := st.GetReturnContext(body.ConversationID)
+		if err != nil {
+			return Response{
+				ProtocolVersion: config.ProtocolVersion,
+				RequestID:       req.RequestID,
+				OK:              false,
+				Error:           err.Error(),
+			}
+		}
+		return Response{
+			ProtocolVersion: config.ProtocolVersion,
+			RequestID:       req.RequestID,
+			OK:              true,
+			Data:            retCtx,
 		}
 	case "set_paused":
 		var body struct {

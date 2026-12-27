@@ -245,5 +245,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "RELAY_GET_RETURN_CONTEXT") {
+    sendNative("get_return_context", { conversation_id: String(msg.conversation_id || "") })
+      .then(res => sendResponse({ ok: true, data: res.data }))
+      .catch(err => sendResponse({ ok: false, error: String(err?.message || err) }));
+    return true;
+  }
+
   return false;
 });

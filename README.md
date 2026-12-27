@@ -60,6 +60,7 @@
 | **Authority & Conflict Isolation** | Separates `assistant_proposal` items from `user_explicit` / `user_accepted` decisions and preserves direct contradictions rather than silently overwriting them with last-write-wins. |
 | **Workspace Auto-Resolution** | Persistently binds Gemini conversations to Antigravity workspaces using high-confidence signals while refusing to guess on ambiguous matches to prevent cross-project leakage. |
 | **Safe Checkpoint Sync** | Antigravity resolves context at task start and syncs at safe checkpoints (`unchanged` \| `delta` \| `snapshot` \| `conflict`) without mutating active mid-tool-call instructions. |
+| **Two-Way Return Path** | Real Antigravity progress, `tests_run`, deviations, and blockers flow back to Gemini Web as a non-intrusive Material 3 status pill so you can steer Antigravity directly from Gemini. |
 
 ---
 
@@ -67,10 +68,10 @@
 
 ```text
 ┌──────────────────────────┐     Native Messaging     ┌───────────────────────────────┐
-│  Chrome / Edge MV3       │ ───────────────────────► │  relayd (Headless Companion)  │
-│  • MutationObserver      │  Bounded JSON + Backoff  │  • SQLite WAL (AES-256-GCM)   │
+│  Chrome / Edge MV3       │ ◄──────────────────────► │  relayd (Headless Companion)  │
+│  • MutationObserver      │  Deltas & Return Briefs  │  • SQLite WAL (AES-256-GCM)   │
 │  • Streaming Settle      │                          │  • Auto State Compiler        │
-│  • Durable Delta Queue   │                          │  • Workspace Binder           │
+│  • Return Context Pill   │                          │  • Workspace Binder           │
 └──────────────────────────┘                          └───────────────┬───────────────┘
                                                                       │ MCP (stdio)
                                                                       ▼

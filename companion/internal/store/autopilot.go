@@ -1,6 +1,9 @@
 package store
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -501,4 +504,111 @@ func (s *Store) PruneOldData(retentionDays int) (int64, error) {
 	n, _ := res.RowsAffected()
 	_, _ = s.db.Exec("DELETE FROM activity_events WHERE created_at < ?", cutoff)
 	return n, nil
+}
+
+func (s *Store) GetReturnContext(conversationID string) (*models.ReturnContext, error) {
+	var handoffID string
+	if strings.TrimSpace(conversationID) != "" {
+		err := s.db.QueryRow("SELECT id FROM handoffs WHERE conversation_id = ?", strings.TrimSpace(conversationID)).Scan(&handoffID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return &models.ReturnContext{HasUpdate: false, ConversationID: conversationID}, nil
+		} else if err != nil {
+			return nil, err
+		}
+	} else {
+		err := s.db.QueryRow(`
+			SELECT handoff_id FROM progress_reports
+			ORDER BY reported_at DESC LIMIT 1`).Scan(&handoffID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return &models.ReturnContext{HasUpdate: false}, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+
+	h, err := s.GetHandoff(handoffID)
+	if err != nil {
+		return nil, err
+	}
+
+	prog, err := s.latestProgressReport(handoffID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	if prog == nil && h.AckedRevision == 0 {
+		return &models.ReturnContext{
+			HasUpdate:      false,
+			HandoffID:      h.ID,
+			ConversationID: h.ConversationID,
+			Workspace:      h.Workspace,
+			HeadRevision:   h.Revision,
+			AckedRevision:  h.AckedRevision,
+			BuildState:     h.Build,
+		}, nil
+	}
+
+	var b strings.Builder
+	stateLabel := h.Build
+	if prog != nil {
+		stateLabel = fmt.Sprintf("Rev %d (%s)", prog.Revision, prog.State)
+	}
+	b.WriteString(fmt.Sprintf("[Antigravity Status · %s]\n", stateLabel))
+	if h.Workspace != "" {
+		b.WriteString("Workspace: " + h.Workspace + "\n")
+	}
+	if prog != nil {
+		b.WriteString("Summary: " + prog.Summary + "\n")
+		if len(prog.Implemented) > 0 {
+			b.WriteString("Implemented: " + strings.Join(prog.Implemented, "; ") + "\n")
+		}
+		if len(prog.TestsRun) > 0 {
+			b.WriteString("Tests run: " + strings.Join(prog.TestsRun, ", ") + "\n")
+		}
+		if len(prog.Deviations) > 0 {
+			b.WriteString("Deviations: " + strings.Join(prog.Deviations, "; ") + "\n")
+		}
+		if len(prog.Questions) > 0 {
+			b.WriteString("Questions: " + strings.Join(prog.Questions, "; ") + "\n")
+		}
+	} else {
+		b.WriteString(fmt.Sprintf("Acknowledged Revision %d (head is Rev %d).\n", h.AckedRevision, h.Revision))
+	}
+
+	brief := strings.TrimSpace(b.String())
+	digest := crypto.SHA256Hex(fmt.Sprintf("%s:%d:%s:%s", h.ID, h.AckedRevision, h.Build, brief))[:16]
+
+	return &models.ReturnContext{
+		HasUpdate:      true,
+		HandoffID:      h.ID,
+		ConversationID: h.ConversationID,
+		Workspace:      h.Workspace,
+		HeadRevision:   h.Revision,
+		AckedRevision:  h.AckedRevision,
+		BuildState:     h.Build,
+		LatestProgress: prog,
+		BriefMarkdown:  brief,
+		BriefDigest:    digest,
+	}, nil
+}
+
+func (s *Store) latestProgressReport(handoffID string) (*models.ProgressReport, error) {
+	var enc string
+	err := s.db.QueryRow(`
+		SELECT report_json_enc FROM progress_reports
+		WHERE handoff_id = ?
+		ORDER BY reported_at DESC LIMIT 1`, handoffID,
+	).Scan(&enc)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := s.km.Decrypt(enc)
+	if err != nil {
+		return nil, err
+	}
+	var rep models.ProgressReport
+	if err := json.Unmarshal([]byte(plain), &rep); err != nil {
+		return nil, err
+	}
+	return &rep, nil
 }

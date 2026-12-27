@@ -52,9 +52,30 @@ export interface QueuedDelta {
 
 export interface NativeRequest {
   protocol_version: string;
-  action: "ping" | "capture_handoff" | "capture_delta" | "list_handoffs" | "get_status" | "set_paused";
+  action: "ping" | "capture_handoff" | "capture_delta" | "list_handoffs" | "get_status" | "set_paused" | "get_return_context";
   request_id: string;
   payload?: unknown;
+}
+
+export interface ReturnContext {
+  has_update: boolean;
+  handoff_id?: string;
+  conversation_id?: string;
+  workspace?: string;
+  head_revision: number;
+  acked_revision: number;
+  build_state?: string;
+  latest_progress?: {
+    state: string;
+    summary: string;
+    implemented?: string[];
+    tests_run?: string[];
+    deviations?: string[];
+    questions?: string[];
+    reported_at?: string;
+  };
+  brief_markdown?: string;
+  brief_digest?: string;
 }
 
 export interface NativeResponse {

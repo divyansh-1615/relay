@@ -1,4 +1,4 @@
-import { ADAPTER_VERSION, CapturePayload, CapturedArtifact, CapturedMessage, CoverageStatus } from "./types";
+import { ADAPTER_VERSION, CapturePayload, CapturedArtifact, CapturedMessage, CoverageStatus, ReturnContext } from "./types";
 
 const SETTLE_DEBOUNCE_MS = 1200;
 const STREAMING_RECHECK_MS = 600;
@@ -334,9 +334,175 @@ class GeminiAutoObserver {
   }
 }
 
+class AntigravityReturnBridge {
+  private host: HTMLElement | null = null;
+  private shadow: ShadowRoot | null = null;
+  private expanded = false;
+  private lastDigest = "";
+  private currentCtx: ReturnContext | null = null;
+
+  start() {
+    void this.poll();
+    setInterval(() => {
+      if (document.visibilityState === "visible" && !isStreaming()) {
+        void this.poll();
+      }
+    }, 8000);
+  }
+
+  private async poll() {
+    try {
+      const convId = extractConversationId(window.location.href);
+      let res = await chrome.runtime.sendMessage({
+        type: "RELAY_GET_RETURN_CONTEXT",
+        conversation_id: convId
+      });
+      if (res?.ok && !res.data?.has_update) {
+        // Fallback to latest active Antigravity workspace report so user can steer from any Gemini chat
+        res = await chrome.runtime.sendMessage({
+          type: "RELAY_GET_RETURN_CONTEXT",
+          conversation_id: ""
+        });
+      }
+      if (!res?.ok || !res.data?.has_update) {
+        this.hide();
+        return;
+      }
+      const ctx = res.data as ReturnContext;
+      this.currentCtx = ctx;
+      if (ctx.brief_digest && ctx.brief_digest === this.lastDigest && this.host) {
+        return;
+      }
+      this.lastDigest = ctx.brief_digest || "";
+      this.render();
+    } catch {
+      // ignore when extension reloads
+    }
+  }
+
+  private ensureRoot() {
+    if (this.host && document.documentElement.contains(this.host)) return;
+    this.host = document.createElement("div");
+    this.host.id = "relay-ag-host";
+    this.host.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:2147483640;font-family:Roboto,-apple-system,BlinkMacSystemFont,sans-serif;";
+    this.shadow = this.host.attachShadow({ mode: "open" });
+    document.documentElement.appendChild(this.host);
+  }
+
+  private hide() {
+    if (this.host) {
+      this.host.remove();
+      this.host = null;
+      this.shadow = null;
+    }
+  }
+
+  private insertIntoGemini(text: string): boolean {
+    const editor = document.querySelector(
+      'div.ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], [role="textbox"][contenteditable="true"]'
+    ) as HTMLElement | null;
+    if (!editor) return false;
+    editor.focus();
+    const existing = (editor.innerText || "").trim();
+    const next = existing ? `${text}\n\n${existing}` : text;
+    editor.innerText = next;
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }
+
+  private render() {
+    const ctx = this.currentCtx;
+    if (!ctx) return;
+    this.ensureRoot();
+    if (!this.shadow) return;
+
+    const stateLabel = ctx.build_state || "Active";
+    const summary = ctx.latest_progress?.summary || `Acknowledged Rev ${ctx.acked_revision}`;
+    const tests = ctx.latest_progress?.tests_run?.join(", ") || "";
+    const questions = ctx.latest_progress?.questions?.join("; ") || "";
+
+    this.shadow.innerHTML = `
+      <style>
+        .pill {
+          display: inline-flex; align-items: center; gap: 8px;
+          background: #ffffff; color: #202124;
+          border: 1px solid #dadce0; border-radius: 9999px;
+          padding: 8px 14px; font-size: 12px; font-weight: 500;
+          box-shadow: 0 2px 10px rgba(60,64,67,0.16); cursor: pointer;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: #1a73e8; }
+        .card {
+          width: 320px; background: #ffffff; color: #202124;
+          border: 1px solid #dadce0; border-radius: 20px;
+          padding: 16px; box-shadow: 0 8px 24px rgba(60,64,67,0.2);
+          font-size: 13px; line-height: 1.45;
+        }
+        .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .title { font-weight: 600; font-size: 13px; color: #1a73e8; }
+        .close { background: #f1f3f4; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; color: #5f6368; }
+        .meta { font-size: 12px; color: #5f6368; margin-top: 6px; }
+        .actions { display: flex; gap: 8px; margin-top: 12px; }
+        .btn-p {
+          flex: 1; background: #1a73e8; color: #fff; border: none;
+          border-radius: 9999px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer;
+        }
+        .btn-t {
+          background: #e8f0fe; color: #174ea6; border: none;
+          border-radius: 9999px; padding: 8px 12px; font-size: 12px; font-weight: 500; cursor: pointer;
+        }
+      </style>
+      ${
+        this.expanded
+          ? `<div class="card">
+              <div class="head">
+                <span class="title">Antigravity · ${escapeHtml(stateLabel)}</span>
+                <button class="close" id="collapseBtn" title="Minimize">−</button>
+              </div>
+              <div>${escapeHtml(summary)}</div>
+              ${tests ? `<div class="meta"><strong>Tests:</strong> ${escapeHtml(tests)}</div>` : ""}
+              ${questions ? `<div class="meta"><strong>Questions:</strong> ${escapeHtml(questions)}</div>` : ""}
+              <div class="actions">
+                <button class="btn-p" id="insertBtn">Insert into Gemini</button>
+                <button class="btn-t" id="copyBtn">Copy</button>
+              </div>
+            </div>`
+          : `<button class="pill" id="expandBtn"><span class="dot"></span><span>Antigravity · ${escapeHtml(stateLabel)}</span></button>`
+      }
+    `;
+
+    this.shadow.getElementById("expandBtn")?.addEventListener("click", () => {
+      this.expanded = true;
+      this.render();
+    });
+    this.shadow.getElementById("collapseBtn")?.addEventListener("click", () => {
+      this.expanded = false;
+      this.render();
+    });
+    this.shadow.getElementById("insertBtn")?.addEventListener("click", () => {
+      if (ctx.brief_markdown && this.insertIntoGemini(ctx.brief_markdown)) {
+        const btn = this.shadow?.getElementById("insertBtn");
+        if (btn) btn.textContent = "Inserted ✓";
+      }
+    });
+    this.shadow.getElementById("copyBtn")?.addEventListener("click", async () => {
+      if (ctx.brief_markdown) {
+        try { await navigator.clipboard.writeText(ctx.brief_markdown); } catch {}
+        const btn = this.shadow?.getElementById("copyBtn");
+        if (btn) btn.textContent = "Copied ✓";
+      }
+    });
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 const g = window as unknown as { __relayAutopilotStarted?: boolean };
 if (!g.__relayAutopilotStarted) {
   g.__relayAutopilotStarted = true;
   const observer = new GeminiAutoObserver();
   observer.start();
+  const returnBridge = new AntigravityReturnBridge();
+  returnBridge.start();
 }

@@ -231,4 +231,26 @@ func TestAutopilotWorkspaceResolutionSyncAndConflicts(t *testing.T) {
 	if syncUnchanged.Status != "unchanged" {
 		t.Fatalf("expected unchanged, got %s", syncUnchanged.Status)
 	}
+
+	// Acknowledge and report progress -> GetReturnContext must return formatted Antigravity brief
+	if _, err := st.AcknowledgeRevision(hUnique.ID, 1, "ag-test"); err != nil {
+		t.Fatalf("AcknowledgeRevision: %v", err)
+	}
+	if err := st.ReportProgress(models.ProgressReport{
+		HandoffID:   hUnique.ID,
+		Revision:    1,
+		State:       "completed",
+		Summary:     "Configured orchestrator-core DB.",
+		Implemented: []string{"Added SQLite WAL"},
+		TestsRun:    []string{"go test ./..."},
+	}); err != nil {
+		t.Fatalf("ReportProgress: %v", err)
+	}
+	retCtx, err := st.GetReturnContext("conv_orch")
+	if err != nil {
+		t.Fatalf("GetReturnContext: %v", err)
+	}
+	if !retCtx.HasUpdate || !strings.Contains(retCtx.BriefMarkdown, "Configured orchestrator-core DB.") {
+		t.Fatalf("unexpected ReturnContext: %+v", retCtx)
+	}
 }

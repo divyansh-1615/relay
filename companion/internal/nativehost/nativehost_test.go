@@ -115,3 +115,41 @@ func TestNativeHostPingPauseAndCapture(t *testing.T) {
 		t.Fatalf("expected paused capture to be skipped, got %+v", r3.Data)
 	}
 }
+
+func TestNativeHostGetReturnContext(t *testing.T) {
+	t.Setenv("RELAY_DISABLE_KEYRING", "1")
+	dir := t.TempDir()
+	paths := config.Paths{
+		DataDir:    dir,
+		ConfigDir:  dir,
+		LogDir:     filepath.Join(dir, "logs"),
+		BackupDir:  filepath.Join(dir, "backups"),
+		DBPath:     filepath.Join(dir, "relay.db"),
+		KeyPath:    filepath.Join(dir, "master.key"),
+		ConfigPath: filepath.Join(dir, "config.json"),
+		PidPath:    filepath.Join(dir, "relayd.pid"),
+	}
+
+	km, _ := crypto.NewKeyManager(paths.KeyPath)
+	conn, _ := db.Open(paths.DBPath, paths.BackupDir)
+	defer conn.Close()
+	lg, _ := logging.New(paths.LogDir, "test")
+	defer lg.Close()
+	st := store.New(conn, km)
+
+	var in bytes.Buffer
+	in.Write(frameRequest(t, nativehost.Request{
+		ProtocolVersion: config.ProtocolVersion,
+		Action:          "get_return_context",
+		RequestID:       "r_ret",
+		Payload:         json.RawMessage(`{"conversation_id":"nonexistent"}`),
+	}))
+	var out bytes.Buffer
+	if err := nativehost.ServeWithPaths(&in, &out, st, lg, paths); err != nil {
+		t.Fatalf("ServeWithPaths: %v", err)
+	}
+	resp := readResponse(t, &out)
+	if !resp.OK {
+		t.Fatalf("get_return_context failed: %+v", resp)
+	}
+}
